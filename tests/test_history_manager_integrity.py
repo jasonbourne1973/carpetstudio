@@ -1,0 +1,138 @@
+import unittest
+
+import numpy as np
+
+from core.carpet_model import CarpetModel
+from core.history_manager import HistoryManager
+
+
+class HistoryManagerIntegrityTests(unittest.TestCase):
+    def _edit(self, model, label, x, color_id):
+        model.save_undo_state(label)
+        model.matrix[0, x] = color_id
+        model.history.commit(model)
+
+    def test_history_labels_match_reachable_states_before_and_after_undo_redo(self):
+        model = CarpetModel(8, 4)
+        model.history.reset(model, "شروع")
+        self._edit(model, "رنگ اول", 0, 1)
+        self._edit(model, "رنگ دوم", 1, 2)
+
+        expected = ["شروع", "رنگ اول", "رنگ دوم"]
+        self.assertEqual(model.history.display_labels(), expected)
+        self.assertEqual(model.history.total_steps, len(expected))
+        self.assertEqual(model.history.current_index, 2)
+
+        self.assertTrue(model.undo())
+        self.assertEqual(model.history.display_labels(), expected)
+        self.assertEqual(model.history.current_index, 1)
+        self.assertTrue(model.redo())
+        self.assertEqual(model.history.display_labels(), expected)
+        self.assertEqual(model.history.current_index, 2)
+
+    def test_pending_operation_is_the_current_displayed_state(self):
+        model = CarpetModel(5, 4)
+        model.history.reset(model, "شروع")
+        model.save_undo_state("نقاشی")
+        model.matrix[0, 0] = 1
+
+        self.assertEqual(model.history.display_labels(), ["شروع", "نقاشی"])
+        self.assertEqual(model.history.current_index, 1)
+        self.assertEqual(model.history.total_steps, 2)
+
+        model.history.commit(model)
+        self.assertEqual(model.history.display_labels(), ["شروع", "نقاشی"])
+        self.assertEqual(model.history.current_index, 1)
+
+    def test_active_layer_change_supports_undo_redo(self):
+        model = CarpetModel(5, 4)
+        model.layers.add_layer("Overlay")
+        model.history.reset(model, "دو لایه")
+        model.save_undo_state("تغییر لایه فعال")
+        model.layers.set_active(0)
+        model.history.commit(model)
+
+        self.assertEqual(model.layers.active_index, 0)
+        self.assertTrue(model.undo())
+        self.assertEqual(model.layers.active_index, 1)
+        self.assertTrue(model.redo())
+        self.assertEqual(model.layers.active_index, 0)
+
+    def test_layer_metadata_snapshot_restores_visibility_opacity_and_lock(self):
+        model = CarpetModel(5, 4)
+        model.layers.add_layer("Overlay")
+        model.history.reset(model, "وضعیت اولیه")
+        model.save_undo_state("تغییر مشخصات لایه")
+        layer = model.layers.active
+        layer.visible = False
+        layer.opacity = 0.4
+        layer.locked = True
+        model.history.commit(model)
+
+        self.assertTrue(model.undo())
+        layer = model.layers.active
+        self.assertTrue(layer.visible)
+        self.assertEqual(layer.opacity, 1.0)
+        self.assertFalse(layer.locked)
+
+        self.assertTrue(model.redo())
+        layer = model.layers.active
+        self.assertFalse(layer.visible)
+        self.assertEqual(layer.opacity, 0.4)
+        self.assertTrue(layer.locked)
+
+    def test_new_operation_discards_redo_branch(self):
+        model = CarpetModel(8, 4)
+        model.history.reset(model, "شروع")
+        self._edit(model, "اول", 0, 1)
+        self._edit(model, "دوم", 1, 2)
+        self.assertTrue(model.undo())
+        self.assertTrue(model.history.can_redo)
+
+        self._edit(model, "شاخه جدید", 2, 3)
+        self.assertFalse(model.history.can_redo)
+        self.assertFalse(model.redo())
+        self.assertEqual(int(model.matrix[0, 2]), 3)
+        self.assertEqual(
+            model.history.display_labels(),
+            ["شروع", "اول", "شاخه جدید"],
+        )
+
+    def test_noop_does_not_create_a_history_entry(self):
+        model = CarpetModel(5, 4)
+        model.history.reset(model, "شروع")
+        model.save_undo_state("بدون تغییر")
+        model.history.commit(model)
+
+        self.assertFalse(model.history.can_undo)
+        self.assertEqual(model.history.total_steps, 1)
+        self.assertEqual(model.history.display_labels(), ["شروع"])
+
+    def test_entry_limit_advances_the_reachable_base_label(self):
+        model = CarpetModel(8, 4)
+        model.history = HistoryManager(max_entries=5)
+        model.history.reset(model, "شروع")
+        for i in range(1, 7):
+            self._edit(model, "عملیات %d" % i, i - 1, i)
+
+        self.assertEqual(model.history.total_steps, 5)
+        self.assertEqual(
+            model.history.display_labels(),
+            ["عملیات 2", "عملیات 3", "عملیات 4", "عملیات 5", "عملیات 6"],
+        )
+        self.assertEqual(model.history.current_index, 4)
+
+    def test_memory_limit_is_enforced_after_undo_across_redo_stack(self):
+        model = CarpetModel(5, 4)
+        model.history = HistoryManager(max_entries=5, max_bytes=1024)
+        model.history.reset(model, "شروع")
+        self._edit(model, "تغییر", 0, 1)
+
+        model.history.max_bytes = 1
+        self.assertTrue(model.undo())
+        self.assertLessEqual(model.history.memory_usage(), 1)
+        self.assertFalse(model.history.can_redo)
+
+
+if __name__ == "__main__":
+    unittest.main()
