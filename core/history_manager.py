@@ -157,7 +157,6 @@ class HistoryManager:
             "before": self._capture(model),
             "palette": copy.deepcopy(model.palette),
         }
-        self.future.clear()
 
     def commit(self, model):
         """نهایی کردن قدم جاری (اختیاری — خودکار هم انجام می‌شود)."""
@@ -200,6 +199,7 @@ class HistoryManager:
                          or self._payload_from_capture(before),
                          p["palette"], before["dims"],
                          before.get("active", 0))
+            self.future.clear()
             self._append(step)
             return
 
@@ -248,6 +248,9 @@ class HistoryManager:
             step = _Step(p["label"], "diff", diffs,
                          p["palette"], before["dims"],
                          before.get("active", 0))
+        # Discard the redo branch only after confirming this operation
+        # actually changed the model or palette.
+        self.future.clear()
         self._append(step)
 
     @staticmethod
