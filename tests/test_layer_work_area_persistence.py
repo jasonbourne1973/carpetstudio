@@ -1,6 +1,5 @@
-import io
-import json
 import os
+import json
 import tempfile
 import unittest
 import zipfile
@@ -78,6 +77,32 @@ class LayerWorkAreaPersistenceTests(unittest.TestCase):
         self.assertTrue(np.array_equal(loaded.layers.layers[1].work_area, overlay_area))
         self.assertEqual(loaded.layers.layers[0].matrix[1, 1], 1)
         self.assertEqual(loaded.layers.layers[1].matrix[5, 5], 2)
+
+    def test_version_two_projects_remain_loadable_without_work_areas(self):
+        model = CarpetModel(5, 5)
+        model.layers.active.work_area = np.ones((5, 5), dtype=bool)
+        with tempfile.TemporaryDirectory() as folder:
+            current_path = os.path.join(folder, "v3.cstudio")
+            legacy_path = os.path.join(folder, "v2.cstudio")
+            save_project(model, current_path)
+
+            with zipfile.ZipFile(current_path, "r") as source:
+                members = {name: source.read(name) for name in source.namelist()}
+            data = json.loads(members["project.json"].decode("utf-8"))
+            data["format_version"] = 2
+            for layer_meta in data["layers"]:
+                layer_meta.pop("has_work_area", None)
+            members["project.json"] = json.dumps(
+                data, ensure_ascii=False).encode("utf-8")
+            members = {name: payload for name, payload in members.items()
+                       if not name.endswith("_work_area.npy")}
+
+            with zipfile.ZipFile(legacy_path, "w", compression=zipfile.ZIP_DEFLATED) as target:
+                for name, payload in members.items():
+                    target.writestr(name, payload)
+
+            loaded = load_project(legacy_path)
+            self.assertIsNone(loaded.layers.active.work_area)
 
     def test_missing_layer_payload_raises_instead_of_opening_blank_project(self):
         model = CarpetModel(5, 5)
