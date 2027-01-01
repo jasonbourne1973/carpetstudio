@@ -220,3 +220,6 @@ Added `scripts/profile_history_memory.py`, a cross-platform standalone profile f
 The QA workflow now runs this profile and preserves its JSON measurements in the Actions log. RSS is observational rather than a hard threshold: Python/NumPy allocators may retain memory arenas after references are released. Weak-reference regression tests separately verify that the history no longer retains the cleared snapshot arrays.
 
 This profile validates the HistoryManager/model scenario in CI, not the full GUI application's Windows working set. A Windows run and interactive HistoryDock test remain necessary for desktop acceptance.
+
+
+Profiler CI follow-up: the first run exposed a script import-path issue because Python sets `sys.path[0]` to the `scripts/` directory when a file is launched by path. The harness now explicitly adds the repository root before importing `core`. The corrected workflow run is the verification gate for the profiler.
