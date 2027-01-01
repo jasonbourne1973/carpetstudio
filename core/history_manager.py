@@ -335,7 +335,6 @@ class HistoryManager:
                         l.matrix.ravel()[d["idx"]] = d["old_v"]
                         l.mask.ravel()[d["idx"]] = d["old_k"]
                 stack.set_active(step.active)
-                model.matrix = stack.composite()
 
         model.palette = copy.deepcopy(step.palette)
         if hasattr(model, "on_layers_changed"):
