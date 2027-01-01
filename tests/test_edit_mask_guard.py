@@ -1,0 +1,66 @@
+import os
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("CARPETSTUDIO_NO_DIALOGS", "1")
+
+import numpy as np
+from PySide6.QtWidgets import QApplication
+
+from core.carpet_model import CarpetModel
+from ui.canvas import KnotCanvas
+
+
+class EditMaskGuardIntegrityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_work_area_and_color_lock_are_enforced_by_canvas_delete(self):
+        model = CarpetModel(8, 8)
+        model.matrix[:, :] = 2
+        model.matrix[0:4, 0:4] = 1
+
+        for color in model.palette:
+            color["checked"] = color["id"] == 1
+        model.guard.lock_to_checked_colors = True
+
+        work_area = np.zeros((8, 8), dtype=bool)
+        work_area[2:4, 2:4] = True
+        model.layers.active.work_area = work_area
+
+        canvas = KnotCanvas()
+        canvas.model = model
+        canvas.selection_start = (0, 0)
+        canvas.selection_end = (3, 3)
+        canvas.has_active_selection = True
+        canvas.sync_guard_region()
+        canvas.delete_selection()
+
+        self.assertTrue(np.all(model.matrix[2:4, 2:4] == 0))
+        self.assertTrue(np.all(model.matrix[0:2, 0:4] == 1))
+        self.assertTrue(np.all(model.matrix[2:4, 0:2] == 1))
+
+    def test_locked_layer_blocks_all_guarded_writes(self):
+        model = CarpetModel(8, 8)
+        model.layers.active.locked = True
+        self.assertFalse(model.guard.allows(3, 3))
+        target = np.ones((8, 8), dtype=bool)
+        self.assertEqual(model.guard.write_masked(target, 1), 0)
+        self.assertTrue(np.all(model.matrix == 0))
+
+    def test_region_write_obeys_work_area(self):
+        model = CarpetModel(8, 8)
+        work_area = np.zeros((8, 8), dtype=bool)
+        work_area[6:8, 6:8] = True
+        model.layers.active.work_area = work_area
+
+        patch = np.full((2, 2), 3, dtype=np.uint8)
+        self.assertEqual(model.guard.write_region(0, 0, patch), 0)
+        self.assertTrue(np.all(model.matrix[0:2, 0:2] == 0))
+        self.assertEqual(model.guard.write_region(6, 6, patch), 4)
+        self.assertTrue(np.all(model.matrix[6:8, 6:8] == 3))
+
+
+if __name__ == "__main__":
+    unittest.main()
