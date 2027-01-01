@@ -1,0 +1,47 @@
+# P0-03 — Scope Cleanup
+
+**Repository:** https://github.com/jasonbourne1973/carpetstudio  
+**Target branch:** `main`  
+**Working branch:** `chore/p0-03-scope-cleanup`  
+**Status:** Implementation prepared; runtime verification pending.
+
+## Product boundary
+
+CarpetStudio remains a specialist application for hand-knotted carpet design and knot-by-knot map production. Workshop operations, production orders, material purchasing, cost accounting, manufacturing estimates, audio knot maps, robot weaving and decorative room/fabric simulation are outside scope.
+
+## Decisions and changes
+
+| Area | Decision | Reason |
+|---|---|---|
+| Reverse coding action | KEEP, RENAME | Numeric coded-map import is a legitimate map workflow; only the misleading audio-map label and microphone icon were removed. |
+| Textile/material report dialog | REMOVE from UI and source | It exposed generic yarn, pile, warp/weft and cost estimates outside the defined product boundary. |
+| Excel export | KEEP, REPLACE CONTENT | It now exports design data only: dimensions, palette, color samples, knot counts and percentages. |
+| Area report | KEEP, NARROW | It now reports map geometry, area, knot counts, color distribution and maghat only. Material consumption and cost calculations are excluded; silk consumption belongs to P3-04. |
+| Customer design sheet | KEEP, NARROW | The design specification sheet remains useful, but order-code and workshop fields were removed. Customer/designer/notes and map details remain. |
+| Checkered PDF, coded PDF and PNG | KEEP | These are direct design/map outputs. |
+
+## Files changed
+
+- `ui/main_window.py` — removed the textile-report action and toolbar shortcut; renamed numeric reverse coding; redirected Excel export to design-only statistics.
+- `ui/dialogs/export_dialogs.py` — removed `TextileReportDialog` and obsolete imports.
+- `core/export_engine.py` — replaced the textile/material Excel report with a knot-and-color statistics workbook.
+- `core/area_report.py` — reduced report calculations to geometry and color distribution.
+- `ui/dialogs/area_report_dialog.py` — removed yarn/material/cost controls and columns; retained PDF/XLSX design reports.
+- `ui/dialogs/customer_report_dialog.py` — removed order-code and workshop fields.
+- `core/customer_report.py` — removed order/workshop metadata from generated design sheets.
+
+## Acceptance checks
+
+- [x] No textile-report action remains in the main menu or toolbar.
+- [x] Numeric reverse coding remains available without audio-map wording or audio iconography.
+- [x] Excel export now contains only design geometry and color/knot statistics.
+- [x] Area report no longer asks for yarn, pile-height, waste or price parameters.
+- [x] Customer sheet no longer exposes order-management or workshop fields.
+- [ ] Python compile/import checks — pending local execution.
+- [ ] PDF/XLSX generation and content inspection — pending runtime execution.
+- [ ] GUI interaction checks — pending execution on a desktop environment.
+- [ ] Regression checks for save/load, Undo/Redo and core drawing tools — tracked under P0-04.
+
+## Safety and scope notes
+
+No project format, map matrix, palette IDs, layer data or user project files were migrated or deleted. No feature from P1 onward was started. This branch is intentionally separate from `main`; merge only after runtime verification and review.
