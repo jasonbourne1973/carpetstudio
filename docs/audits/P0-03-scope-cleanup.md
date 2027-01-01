@@ -3,7 +3,7 @@
 **Repository:** https://github.com/jasonbourne1973/carpetstudio  
 **Target branch:** `main`  
 **Working branch:** `chore/p0-03-scope-cleanup`  
-**Status:** Implementation prepared; runtime verification pending.
+**Status:** Implementation and automated offscreen verification passed; manual desktop GUI verification remains pending.
 
 ## Product boundary
 
@@ -32,7 +32,9 @@ CarpetStudio remains a specialist application for hand-knotted carpet design and
 - `ui/dialogs/print_studio_dialog.py` — removed the workshop-advertising field from Print Studio.
 - `core/print_layout.py` — removed advertising text from printed map footers.
 - `ui/phase6_integration.py` — renamed the area-report menu entry to match its design-only contents.
-- `+¬+▌+¬_+▌+å+¼▌î+▌+ç_+¬+º+à+ä.py` — updated the end-to-end QA scenario to use the new color/knot export, the area-report PDF API and a repository-relative import path.
+- `+¬+▌+¬_+▌+å+¼▌î+▌+ç_+¬+º+à+ä.py` — updated the end-to-end QA scenario to use the new color/knot export, the area-report PDF API and a repository-relative import path; now exits non-zero on failures.
+- `╪¿╪▒╪▒╪│█î_╪│┘ä╪º┘à╪¬.py` — added P0-03 scope-boundary regression assertions and included them in the test summary.
+- `.github/workflows/qa.yml` — added reproducible offscreen compile, health-check and end-to-end QA execution on GitHub Actions.
 
 ## Acceptance checks
 
@@ -43,10 +45,13 @@ CarpetStudio remains a specialist application for hand-knotted carpet design and
 - [x] Customer sheet no longer exposes order-management or workshop fields.
 - [x] Print Studio no longer accepts or prints workshop advertising text.
 - [x] The existing end-to-end QA script no longer calls the removed textile-export API or assumes `/tmp/v7`.
-- [ ] Python compile/import checks — pending local execution.
-- [ ] PDF/XLSX generation and content inspection — pending runtime execution.
+- [x] Python compile checks — passed in GitHub Actions (Python 3.11).
+- [x] Application health checks — 24/24 passed, including P0-03 scope-boundary assertions.
+- [x] End-to-end workflow — 20/20 steps passed, including project save/load, PDF, XLSX, area report and customer sheet generation.
+- [x] Color/knot workbook headers and exclusion of cost fields — verified by regression test.
 - [ ] GUI interaction checks — pending execution on a desktop environment.
-- [ ] Regression checks for save/load, Undo/Redo and core drawing tools — tracked under P0-04.
+- [x] Automated regression checks for save/load, Undo/Redo, layers, color locks, drawing tools and menu actions — passed in offscreen CI.
+- [ ] Windows-specific and visual GUI regression checks — tracked under P0-04.
 
 ## Safety and scope notes
 
