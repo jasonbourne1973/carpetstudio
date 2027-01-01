@@ -211,3 +211,12 @@ Added deterministic regression coverage for the remaining model-level history be
 - `test_clear_releases_committed_full_snapshot_arrays` uses a weak reference to prove that Clear releases a committed structural snapshot array.
 
 These tests validate Python object-reference release for the arrays owned by the history entries. They do not measure operating-system RSS reclamation, which may be delayed by Python/NumPy allocators. A separate process-RSS profile and Windows desktop/HistoryDock interaction test remain open.
+
+
+### Phase 7 — process RSS profiling harness
+
+Added `scripts/profile_history_memory.py`, a cross-platform standalone profile for Windows and Linux. It records current/peak process resident memory alongside `HistoryManager.memory_usage()` at baseline, while a full pending capture is retained, after committing a full snapshot, after Undo, and after Clear plus garbage collection. Windows uses `GetProcessMemoryInfo`; Linux reads `/proc/self/status`; other POSIX platforms fall back to `resource.getrusage` peak RSS.
+
+The QA workflow now runs this profile and preserves its JSON measurements in the Actions log. RSS is observational rather than a hard threshold: Python/NumPy allocators may retain memory arenas after references are released. Weak-reference regression tests separately verify that the history no longer retains the cleared snapshot arrays.
+
+This profile validates the HistoryManager/model scenario in CI, not the full GUI application's Windows working set. A Windows run and interactive HistoryDock test remain necessary for desktop acceptance.
