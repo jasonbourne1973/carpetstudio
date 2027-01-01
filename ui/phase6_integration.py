@@ -506,9 +506,12 @@ def open_free_rotate(win):
                 m = rotate_free(layer.mask.astype(np.uint8), angle,
                                 fill_id=(1 if i == 0 else 0), expand=expand)
                 layer.mask = m.astype(bool)
-            # ابعاد LayerStack از روی لایه اول خوانده می‌شود، پس
-            # نیازی به تنظیم دستی نیست.
-            model.matrix = model.layers.composite()
+                if getattr(layer, "work_area", None) is not None:
+                    wa = rotate_free(layer.work_area.astype(np.uint8), angle,
+                                     fill_id=0, expand=expand)
+                    layer.work_area = wa.astype(bool)
+            # ابعاد از ماتریس لایه فعال خوانده می‌شود؛ ترکیب را به ماتریس
+            # لایه فعال assign نکن، چون لایه‌ها را عملاً تخت می‌کند.
         else:
             model.matrix = rotate_free(model.matrix, angle,
                                        fill_id=fill_id, expand=expand)
@@ -570,11 +573,12 @@ def open_image_to_layer(win):
 
     sub_b = block[0:ye - ys, 0:xe - xs]
     sub_m = mask[0:ye - ys, 0:xe - xs]
-    layer.matrix[ys:ye, xs:xe][sub_m] = sub_b[sub_m]
-    if layer.mask is not None:
+    written = model.guard.write_region(
+        x0, y0, block, mask, respect_color=False, respect_selection=False)
+    if layer.mask is not None and written:
         layer.mask[ys:ye, xs:xe][sub_m] = True
 
-    model.matrix = model.layers.composite()
+    # ماتریس لایه فعال را با composite جایگزین نکن؛ composite فقط برای نمایش است.
     win.canvas.invalidate_cache()
     win.canvas.update()
     if hasattr(win, "refresh_layers_dock"):
