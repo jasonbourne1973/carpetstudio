@@ -321,7 +321,6 @@ class HistoryManager:
             model.width, model.height = step.dims
             if stack is not None:
                 stack.set_active(step.active)
-                model.matrix = stack.composite()
         else:
             if stack is None:
                 d = step.payload[0]
