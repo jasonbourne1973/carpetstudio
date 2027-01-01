@@ -190,6 +190,32 @@ class EditMaskGuard:
             self.model.matrix[changed] = values[changed]
         return int(np.count_nonzero(changed))
 
+    def preview_write_region(self, x: int, y: int, values, mask=None) -> int:
+        """تعداد تغییرات بافر محلی بدون اعمال آن."""
+        values = np.asarray(values, dtype=self.model.matrix.dtype)
+        if values.ndim != 2:
+            raise ValueError("بافر نوشتن باید دوبعدی باشد.")
+        bh, bw = values.shape
+        local_mask = (np.ones((bh, bw), dtype=bool) if mask is None
+                      else np.asarray(mask, dtype=bool))
+        if local_mask.shape != values.shape:
+            raise ValueError("ابعاد ماسک بافر با خود بافر یکی نیست.")
+
+        x, y = int(x), int(y)
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(self.model.width, x + bw), min(self.model.height, y + bh)
+        if x1 <= x0 or y1 <= y0:
+            return 0
+        sx0, sy0 = x0 - x, y0 - y
+        sx1, sy1 = sx0 + (x1 - x0), sy0 + (y1 - y0)
+        local_mask = local_mask[sy0:sy1, sx0:sx1]
+        src = values[sy0:sy1, sx0:sx1]
+        current = self.model.matrix[y0:y1, x0:x1]
+        allowed = self.active_mask()
+        if allowed is not None:
+            local_mask = local_mask & allowed[y0:y1, x0:x1]
+        return int(np.count_nonzero(local_mask & (current != src)))
+
     def write_region(self, x: int, y: int, values, mask=None) -> int:
         """نوشتن بافر دوبعدی در مختصات بوم با رعایت همه محدودیت‌ها."""
         values = np.asarray(values, dtype=self.model.matrix.dtype)
