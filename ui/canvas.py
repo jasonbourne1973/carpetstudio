@@ -1269,6 +1269,7 @@ class KnotCanvas(QWidget):
         self.selection_end = (self.selection_end[0] + dx, self.selection_end[1] + dy)
         if self.selection_mask is not None:
             self.selection_mask = self._shift_mask(self.selection_mask, dx, dy)
+        self.sync_guard_region()
         self.update()
 
     def _finish_move(self):
@@ -1779,6 +1780,7 @@ class KnotCanvas(QWidget):
             self.selection_end = (x1, y1)
             self.selection_mask = None
             self.has_active_selection = True
+            self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.history_changed.emit()
