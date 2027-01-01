@@ -56,7 +56,10 @@ class LayersDock(QDockWidget):
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, 100)
         self.slider.setValue(100)
+        self._opacity_edit_open = False
         self.slider.valueChanged.connect(self._on_opacity)
+        self.slider.sliderPressed.connect(self._begin_opacity_edit)
+        self.slider.sliderReleased.connect(self._end_opacity_edit)
         op.addWidget(self.slider, 1)
         self.lbl_op = QLabel("۱۰۰٪")
         self.lbl_op.setMinimumWidth(46)
@@ -157,12 +160,14 @@ class LayersDock(QDockWidget):
         if self._loading or row < 0:
             return
         idx = self._index_of_row(row)
-        self.model.layer_set_active(idx)
+        if not self._record_layer_change(
+                "تغییر لایه فعال",
+                lambda: self.model.layer_set_active(idx)):
+            return
         self._loading = True
         self.slider.setValue(int(round(self.model.layers.active.opacity * 100)))
         self._loading = False
         self._update_info()
-        self.layers_changed.emit()
 
     def _on_item_changed(self, item: QListWidgetItem):
         """تیک 👁 (نمایش/مخفی) خورد."""
@@ -172,21 +177,61 @@ class LayersDock(QDockWidget):
         vis = (item.checkState() == Qt.Checked)
         stack = self.model.layers
         if 0 <= idx < len(stack) and stack[idx].visible != vis:
-            stack[idx].visible = vis
-            self.layers_changed.emit()
+            self._record_layer_change(
+                "تغییر وضعیت نمایش لایه",
+                lambda: setattr(stack[idx], "visible", vis))
+
+    def _begin_opacity_edit(self):
+        if self._loading or self._opacity_edit_open:
+            return
+        self.model.history.do(self.model, "تغییر شفافیت لایه")
+        self._opacity_edit_open = True
+
+    def _end_opacity_edit(self):
+        if not self._opacity_edit_open:
+            return
+        self.model.history.commit(self.model)
+        self._opacity_edit_open = False
+        self.refresh()
+        self.layers_changed.emit()
+        self.history_changed.emit()
 
     def _on_opacity(self, val: int):
         if self._loading:
             return
         layer = self.model.layers.active
-        layer.opacity = val / 100.0
+        if self._opacity_edit_open:
+            layer.opacity = val / 100.0
+        else:
+            self._record_layer_change(
+                "تغییر شفافیت لایه",
+                lambda: setattr(layer, "opacity", val / 100.0))
         self.lbl_op.setText(f"{val}٪")
         row = self.list.currentRow()
         if row >= 0:
             self._loading = True
             self.list.item(row).setText(self._label_for(layer))
             self._loading = False
-        self.layers_changed.emit()
+
+    def _record_layer_change(self, label, mutate):
+        """ثبت تغییر مشخصات/انتخاب لایه به‌صورت یک عملیات Undo مستقل."""
+        before_steps = self.model.history.total_steps
+        before_index = self.model.history.current_index
+        self.model.history.do(self.model, label)
+        try:
+            result = mutate()
+            self.model.history.commit(self.model)
+        except Exception:
+            # اگر عملیات شکست خورد، pending را جمع کن تا تاریخچه نیمه‌کاره نماند.
+            self.model.history.commit(self.model)
+            raise
+        changed = (self.model.history.total_steps != before_steps
+                   or self.model.history.current_index != before_index)
+        if changed:
+            self.refresh()
+            self.layers_changed.emit()
+            self.history_changed.emit()
+        return changed
 
     # =================================================================
     # عملیات
@@ -195,6 +240,7 @@ class LayersDock(QDockWidget):
         """اجرای یک عملیات لایه با نمایش خطای فارسی در صورت مشکل."""
         try:
             fn(*args)
+            self.model.history.commit(self.model)
         except ValueError as e:
             QMessageBox.warning(self, "امکان‌پذیر نیست", str(e))
             return False
@@ -221,11 +267,8 @@ class LayersDock(QDockWidget):
             return
         data = dlg.result_data()
 
-        if not self._guarded(lambda: self.model.layer_add(data["name"])):
-            return
-
-        # محدوده کاری: بیرون آن قفل می‌شود تا سهواً نقاشی نشود
-        layer = self.model.layers.active
+        # محدوده کاری باید پیش از commit تاریخچه روی لایه قرار بگیرد تا
+        # Undo/Redo کل عملیات ایجاد لایه را با هم برگرداند.
         if data["mode"] == "selection" and has_sel:
             area = np.asarray(sel, dtype=bool)
         elif data["mode"] == "custom" and data["box"]:
@@ -235,15 +278,13 @@ class LayersDock(QDockWidget):
         else:
             area = None
 
-        if area is not None:
-            # ناحیه مجاز روی خود لایه ذخیره می‌شود
-            layer.work_area = area
-            try:
-                self.model.guard.set_region_mask(area)
-            except Exception:
-                pass
-            self.refresh()
-            self.layers_changed.emit()
+        def create_layer_with_work_area():
+            idx = self.model.layer_add(data["name"])
+            if area is not None:
+                self.model.layers[idx].work_area = area.copy()
+            return idx
+
+        self._guarded(create_layer_with_work_area)
 
     def duplicate_layer(self):
         self._guarded(self.model.layer_duplicate)
@@ -286,14 +327,16 @@ class LayersDock(QDockWidget):
         name, ok = QInputDialog.getText(self, "تغییر نام لایه",
                                         "نام جدید:", text=cur)
         if ok and name.strip():
-            self.model.layer_rename(idx, name)
-            self.refresh()
+            self._record_layer_change(
+                "تغییر نام لایه",
+                lambda: self.model.layer_rename(idx, name))
 
     def toggle_lock(self):
         layer = self.model.layers.active
-        layer.locked = not layer.locked
-        self.refresh()
-        self.layers_changed.emit()
+        locked = not layer.locked
+        self._record_layer_change(
+            "تغییر قفل لایه",
+            lambda: setattr(layer, "locked", locked))
 
     # =================================================================
     def _context_menu(self, pos):

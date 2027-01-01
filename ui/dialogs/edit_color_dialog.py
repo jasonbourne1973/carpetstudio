@@ -254,12 +254,9 @@ class ReplaceColorDialog(QDialog):
             return
         try:
             import numpy as np
-            # composite_matrix در این مدل یک property است، نه متد
-            mat = getattr(self.model, "composite_matrix", None)
-            if mat is None:
-                mat = self.model.matrix
-            if callable(mat):          # سازگاری با نسخه‌های احتمالی متدی
-                mat = mat()
+            # جایگزینی رنگ روی لایه فعال انجام می‌شود؛ پیش‌نمایش نیز
+            # باید دقیقاً همان ماتریس را مبنا قرار دهد.
+            mat = self.model.matrix
             target_id = self.combo_target.currentData()
             dst = next((p for p in self.palette if p["id"] == target_id), None)
             src = next((p for p in self.palette
@@ -268,10 +265,10 @@ class ReplaceColorDialog(QDialog):
                 return
 
             hit = (mat == self.current_color_id)
-            if self.rb_sel.isChecked():
-                m = self.model.guard.active_mask()
-                if m is not None:
-                    hit = hit & m
+            m = self.model.guard.active_mask(
+                force_selection=self.rb_sel.isChecked())
+            if m is not None:
+                hit = hit & m
             affected = int(np.count_nonzero(hit))
             total = int(mat.size) or 1
 
@@ -296,7 +293,7 @@ class ReplaceColorDialog(QDialog):
 
             self.lbl_stats.setText(
                 f"<div dir='rtl'><b>{affected:,} گره</b> "
-                f"({affected / total * 100:.2f}٪ از نقشه) تغییر می‌کند."
+                f"({affected / total * 100:.2f}٪ از گره‌های لایه فعال) تغییر می‌کند."
                 f"<br>فاصله دیداری دو رنگ: <b>{diff:.1f}</b>{warn}</div>")
             self.btn_replace.setEnabled(affected > 0)
         except Exception as e:

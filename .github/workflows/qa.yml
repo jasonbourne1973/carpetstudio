@@ -2,9 +2,9 @@ name: CarpetStudio QA
 
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main, chore/p0-03-scope-cleanup]
+  push:
+    branches: [main, chore/p0-03-scope-cleanup, fix/p0-edit-guard-integrity]
   workflow_dispatch:
 
 permissions:
@@ -41,8 +41,14 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q .
 
+      - name: Run focused unit tests
+        run: python -m unittest discover -s tests -v
+
       - name: Run application health checks
         run: python "╪¿╪▒╪▒╪│█î_╪│┘ä╪º┘à╪¬.py"
+
+      - name: Profile HistoryManager process memory
+        run: python scripts/profile_history_memory.py
 
       - name: Run end-to-end QA scenario
         run: python "+¬+▌+¬_+▌+å+¼▌î+▌+ç_+¬+º+à+ä.py"

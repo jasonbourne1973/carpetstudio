@@ -25,6 +25,7 @@
     پس هیچ‌کدام از فایل‌های دیگر برنامه نیاز به تغییر ندارند.
 """
 import copy
+import sys
 
 import numpy as np
 
@@ -49,8 +50,10 @@ class _Step:
     def nbytes(self) -> int:
         if self.kind == "full":
             total = 0
-            for (_n, m, k, *_r) in self.payload[0]:
-                total += m.nbytes + k.nbytes
+            for item in self.payload[0]:
+                total += item[1].nbytes + item[2].nbytes
+                if len(item) > 6 and item[6] is not None:
+                    total += item[6].nbytes
             return total
         total = 0
         for d in self.payload:
@@ -69,9 +72,6 @@ class HistoryManager:
         self.max_bytes = int(max_bytes)
         self._base_label = "ایجاد طرح"
         self._current_label = None   # نام عملیاتی که به وضعیت فعلی رسید
-        self._base_snapshot = None
-        self._base_palette = None
-        self._base_dims = None
         self.past = []
         self.future = []
         self._pending = None        # وضعیت گرفته‌شده قبل از عملیات جاری
@@ -94,7 +94,12 @@ class HistoryManager:
                 "dims": (model.width, model.height),
             }
         return {
-            "layers": [(l.matrix.copy(), l.mask.copy()) for l in stack.layers],
+            "layers": [{
+                "matrix": l.matrix.copy(),
+                "mask": l.mask.copy(),
+                "work_area": None if l.work_area is None else l.work_area.copy(),
+                "meta": (l.name, l.visible, l.opacity, l.locked),
+            } for l in stack.layers],
             "dims": (model.width, model.height),
             "count": len(stack.layers),
             "active": stack.active_index,
@@ -106,7 +111,7 @@ class HistoryManager:
         if stack is None:
             return ([("لایه پایه", model.matrix.copy(),
                       np.ones(model.matrix.shape, dtype=bool),
-                      True, 1.0, False)], 0)
+                      True, 1.0, False, None)], 0)
         return stack.snapshot()
 
     @classmethod
@@ -124,9 +129,6 @@ class HistoryManager:
         """شروع تاریخچه تازه (طرح جدید، باز کردن پروژه، بازیابی...)."""
         self._base_label = label or "ایجاد طرح"
         self._current_label = None
-        self._base_snapshot = self._full_payload(model)
-        self._base_palette = copy.deepcopy(model.palette)
-        self._base_dims = (model.width, model.height)
         self.past = []
         self.future = []
         self._pending = None
@@ -150,7 +152,6 @@ class HistoryManager:
             "before": self._capture(model),
             "palette": copy.deepcopy(model.palette),
         }
-        self.future.clear()
 
     def commit(self, model):
         """نهایی کردن قدم جاری (اختیاری — خودکار هم انجام می‌شود)."""
@@ -172,12 +173,28 @@ class HistoryManager:
         if stack is not None:
             structural = (structural
                           or before.get("count") != len(stack.layers))
+            if not structural:
+                for old_layer, new_layer in zip(before["layers"], stack.layers):
+                    old_work = old_layer["work_area"]
+                    new_work = new_layer.work_area
+                    work_changed = (
+                        (old_work is None) != (new_work is None)
+                        or (old_work is not None and
+                            not np.array_equal(old_work, new_work))
+                    )
+                    meta_changed = old_layer["meta"] != (
+                        new_layer.name, new_layer.visible,
+                        new_layer.opacity, new_layer.locked)
+                    if work_changed or meta_changed:
+                        structural = True
+                        break
 
         if structural:
             step = _Step(p["label"], "full", p.get("full_before")
                          or self._payload_from_capture(before),
                          p["palette"], before["dims"],
                          before.get("active", 0))
+            self.future.clear()
             self._append(step)
             return
 
@@ -189,8 +206,9 @@ class HistoryManager:
         else:
             pairs = []
             for i, l in enumerate(stack.layers):
-                om, ok = before["layers"][i]
-                pairs.append((om, ok, l.matrix, l.mask))
+                old_layer = before["layers"][i]
+                pairs.append((old_layer["matrix"], old_layer["mask"],
+                              l.matrix, l.mask))
 
         changed_total = 0
         size_total = 0
@@ -225,6 +243,9 @@ class HistoryManager:
             step = _Step(p["label"], "diff", diffs,
                          p["palette"], before["dims"],
                          before.get("active", 0))
+        # Discard the redo branch only after confirming this operation
+        # actually changed the model or palette.
+        self.future.clear()
         self._append(step)
 
     @staticmethod
@@ -233,9 +254,13 @@ class HistoryManager:
         if "single" in before:
             m = before["single"][0]
             return ([("لایه پایه", m, np.ones(m.shape, dtype=bool),
-                      True, 1.0, False)], 0)
-        data = [(f"لایه {i + 1}", m, k, True, 1.0, False)
-                for i, (m, k) in enumerate(before["layers"])]
+                      True, 1.0, False, None)], 0)
+        data = [
+            (item["meta"][0], item["matrix"], item["mask"],
+             item["meta"][1], item["meta"][2], item["meta"][3],
+             item["work_area"])
+            for item in before["layers"]
+        ]
         return (data, before.get("active", 0))
 
     def _append(self, step):
@@ -251,6 +276,7 @@ class HistoryManager:
         redo_step = self._make_inverse(model, step)
         self._apply_backward(model, step)
         self.future.append(redo_step)
+        self._enforce_cap()
         # بعد از واگرد، وضعیت فعلی همان چیزی است که قدم قبلی ساخته بود
         self._current_label = self.past[-1].label if self.past else None
         return True
@@ -296,7 +322,6 @@ class HistoryManager:
             model.width, model.height = step.dims
             if stack is not None:
                 stack.set_active(step.active)
-                model.matrix = stack.composite()
         else:
             if stack is None:
                 d = step.payload[0]
@@ -311,7 +336,6 @@ class HistoryManager:
                         l.matrix.ravel()[d["idx"]] = d["old_v"]
                         l.mask.ravel()[d["idx"]] = d["old_k"]
                 stack.set_active(step.active)
-                model.matrix = stack.composite()
 
         model.palette = copy.deepcopy(step.palette)
         if hasattr(model, "on_layers_changed"):
@@ -343,11 +367,14 @@ class HistoryManager:
     # =================================================================
     @property
     def current_index(self) -> int:
-        return len(self.past)
+        # A pending operation has already changed the model, even though its
+        # history entry is committed lazily.
+        return len(self.past) + (1 if self._pending is not None else 0)
 
     @property
     def total_steps(self) -> int:
-        return len(self.past) + 1 + len(self.future)
+        return (len(self.past) + 1 + len(self.future)
+                + (1 if self._pending is not None else 0))
 
     @property
     def can_undo(self) -> bool:
@@ -371,41 +398,88 @@ class HistoryManager:
             هم‌خوانی داشته باشند، و «وضعیت فعلی» هم به فهرست اضافه شد.
         """
         labels = [self._base_label]
-        # هر قدم past[i] وضعیت قبل از عملیات past[i].label است.
-        # پس وضعیتِ بعد از عملیات i، با نام past[i].label شناخته می‌شود.
-        for e in self.past:
-            labels.append(e.label)
-        # نام عملیات جاری (که هنوز نهایی نشده) یا وضعیت فعلی
-        pend = self._pending["label"] if getattr(self, "_pending", None) else None
-        if pend:
-            labels.append(pend)
-        else:
-            labels.append(self._current_label or "وضعیت فعلی")
-        # قدم‌های ازنو
-        for e in reversed(self.future):
-            labels.append(e.label)
+        # Each past entry names the state reached after that operation.
+        labels.extend(step.label for step in self.past)
+        # The pending operation has already changed the model but is committed
+        # lazily by the next history operation.
+        if self._pending is not None:
+            labels.append(self._pending["label"])
+        # future is a stack: the next redo is at the end, so display it first.
+        labels.extend(step.label for step in reversed(self.future))
         return labels
 
+    @staticmethod
+    def _deep_size(value, seen):
+        """اندازه تقریبی حافظه اشیای نگه‌داری‌شده توسط تاریخچه.
+
+        آرایه‌ها، پالت‌های کپی‌شده، ساختارهای پایتونی و capture عملیات
+        در انتظار commit را هم می‌شمارد. اشیای مشترک فقط یک‌بار حساب می‌شوند.
+        """
+        obj_id = id(value)
+        if obj_id in seen:
+            return 0
+        seen.add(obj_id)
+        size = sys.getsizeof(value)
+
+        if isinstance(value, np.ndarray):
+            return size
+        if isinstance(value, dict):
+            return size + sum(
+                HistoryManager._deep_size(k, seen) +
+                HistoryManager._deep_size(v, seen)
+                for k, v in value.items()
+            )
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return size + sum(HistoryManager._deep_size(v, seen) for v in value)
+        if hasattr(value, "__dict__"):
+            return size + HistoryManager._deep_size(vars(value), seen)
+        slots = getattr(type(value), "__slots__", ())
+        if isinstance(slots, str):
+            slots = (slots,)
+        return size + sum(
+            HistoryManager._deep_size(getattr(value, name), seen)
+            for name in slots if hasattr(value, name)
+        )
+
     def memory_usage(self) -> int:
-        """مصرف حافظه تاریخچه بر حسب بایت."""
-        return sum(s.nbytes() for s in self.past) + \
-               sum(s.nbytes() for s in self.future)
+        """برآورد بایت‌های زنده و تحت مالکیت تاریخچه، شامل عملیات pending."""
+        seen = set()
+        total = sum(self._deep_size(step, seen)
+                    for step in self.past + self.future)
+        if self._pending is not None:
+            total += self._deep_size(self._pending, seen)
+        return total
 
     def memory_report(self) -> str:
-        mb = self.memory_usage() / (1024.0 * 1024.0)
+        usage = self.memory_usage()
+        mb = usage / (1024.0 * 1024.0)
         diffs = sum(1 for s in self.past if s.kind == "diff")
         fulls = len(self.past) - diffs
+        pending = " + یک عملیات در انتظار ثبت" if self._pending is not None else ""
+        over = " — بالاتر از سقف تنظیم‌شده" if usage > self.max_bytes else ""
         return (f"{len(self.past)} قدم واگرد + {len(self.future)} قدم ازنو "
-                f"({diffs} تفاضلی، {fulls} کامل) — {mb:.1f} مگابایت")
+                f"({diffs} تفاضلی، {fulls} کامل){pending} — "
+                f"{mb:.1f} مگابایت{over}")
 
     # =================================================================
     def _enforce_cap(self):
         overflow = (len(self.past) + 1) - self.max_entries
         if overflow > 0:
+            dropped = self.past[:overflow]
             del self.past[:overflow]
-        # سقف حافظه: قدیمی‌ترین قدم‌ها را دور می‌ریزیم
+            if dropped:
+                self._base_label = dropped[-1].label
+
+        # Keep the configured byte cap across both undo and redo stacks.
+        # Oldest past entries advance the reachable baseline; when no past
+        # entry remains, discard the farthest-future redo entries first.
         guard = 200
-        while self.memory_usage() > self.max_bytes and len(self.past) > 1 \
-                and guard > 0:
-            del self.past[0]
+        while self.memory_usage() > self.max_bytes and guard > 0:
+            if self.past:
+                dropped = self.past.pop(0)
+                self._base_label = dropped.label
+            elif self.future:
+                self.future.pop(0)
+            else:
+                break
             guard -= 1

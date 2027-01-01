@@ -120,7 +120,10 @@ class CarpetModel:
         self._mask_shadow = None if layer.mask.all() else layer.matrix.copy()
 
     def on_layers_changed(self):
-        self._mask_shadow = None
+        # پس از تغییر ساختار/لایه فعال، مبنای مقایسه را از ماتریس فعلی بگیر.
+        # اگر shadow خالی بماند، اولین نقاشی روی لایه نیمه‌شفاف/ماسک‌دار
+        # شناسایی نمی‌شود و گره جدید وارد composite نخواهد شد.
+        self.begin_layer_edit()
 
     @property
     def active_layer(self):
@@ -272,16 +275,33 @@ class CarpetModel:
     def get_checked_color_ids(self) -> set:
         return {p["id"] for p in self.palette if p.get("checked", True)}
 
-    def replace_color(self, old_color_id: int, new_color_id: int, delete_from_palette: bool = False) -> bool:
-        """جایگزینی همه گره‌های یک رنگ؛ رنگ زمینه (کد ۰) محافظت می‌شود."""
-        if old_color_id == 0:
+    def replace_color(self, old_color_id: int, new_color_id: int,
+                      delete_from_palette: bool = False) -> bool:
+        """جایگزینی رنگ با رعایت قفل‌ها؛ رنگ زمینه (کد ۰) محافظت می‌شود."""
+        if old_color_id == 0 or old_color_id == new_color_id:
             return False
         if self.get_color_by_id(new_color_id) is None:
             return False
+
+        target = self.matrix == old_color_id
+        changed = self.guard.preview_write_mask(target, new_color_id)
+        if changed <= 0:
+            return False
+
         self.save_undo_state("جایگزینی رنگ")
-        self.matrix[self.matrix == old_color_id] = new_color_id
+        self.guard.write_masked(target, new_color_id)
+
         if delete_from_palette:
-            self.palette = [p for p in self.palette if p["id"] != old_color_id]
+            if self.layers is not None:
+                still_used = any(
+                    bool(np.any((layer.matrix == old_color_id) & layer.mask))
+                    for layer in self.layers.layers
+                )
+            else:
+                still_used = bool(np.any(self.matrix == old_color_id))
+            if not still_used:
+                self.palette = [p for p in self.palette
+                                if p["id"] != old_color_id]
         return True
 
     def merge_palette_colors(self, colors: list) -> tuple:
@@ -415,9 +435,19 @@ class CarpetModel:
         return i
 
     def layer_merge_down(self, index=None) -> int:
+        # اعتبارسنجی قبل از ایجاد ورودی تاریخچه؛ خطای ادغام نباید یک
+        # عملیات نیمه‌تمام در صف Undo باقی بگذارد.
+        idx = self.layers.active_index if index is None else int(index)
+        if not (1 <= idx < len(self.layers)):
+            raise ValueError("برای ادغام، یک لایه بالای لایه دیگری انتخاب کنید.")
+        if self.layers[idx].visible != self.layers[idx - 1].visible:
+            raise ValueError(
+                "نمایش دو لایه یکسان نیست. برای ادغام، ابتدا هر دو لایه را "
+                "نمایان یا هر دو را مخفی کنید."
+            )
         self.sync_active_mask()
         self.save_undo_state("ادغام لایه با زیرین")
-        i = self.layers.merge_down(index)
+        i = self.layers.merge_down(idx)
         self.on_layers_changed()
         return i
 
@@ -510,19 +540,25 @@ class CarpetModel:
         self.matrix[target] = color_id
         return changed
 
-    def replace_color_masked(self, old_color_id: int, new_color_id: int) -> int:
+    def replace_color_masked(self, old_color_id: int, new_color_id: int,
+                             selection_only: bool = False) -> int:
         """تبدیل رنگ به رنگ، فقط در گره‌های مجاز.
 
-        برخلاف replace_color قدیمی که همیشه کل نقشه را می‌گرفت، این نسخه
-        قفل محدوده و قفل رنگ را رعایت می‌کند و رنگ را از پالت حذف نمی‌کند.
+        قفل لایه، محدوده کاری و قفل رنگ رعایت می‌شوند. با
+        selection_only=True خود انتخاب حتی در صورت خاموش بودن قفل سراسری
+        انتخاب نیز اجباری می‌شود. رنگ از پالت حذف نمی‌شود.
         """
+        if old_color_id == new_color_id:
+            return 0
         target = (self.matrix == old_color_id)
-        m = self.guard.active_mask()
-        if m is not None:
-            target = target & m
-        changed = int(np.count_nonzero(target))
-        self.matrix[target] = new_color_id
-        return changed
+        allowed = self.guard.active_mask(force_selection=selection_only)
+        if allowed is not None:
+            target &= allowed
+        changed = self.guard.preview_write_mask(target, new_color_id)
+        if changed <= 0:
+            return 0
+        self.save_undo_state("جایگزینی رنگ در محدوده")
+        return self.guard.write_masked(target, new_color_id)
 
     def masked_color_counts(self) -> dict:
         """شمارش مصرف رنگ‌ها فقط داخل ناحیه مجاز فعلی."""

@@ -13,6 +13,7 @@
 
         ۱) قفل رنگ    : گره‌ای که رنگ فعلی‌اش در کارت رنگ تیک دارد
         ۲) قفل محدوده : گره‌ای که داخل محدوده انتخابی است
+        ۳) محدوده کاری لایه : گره‌ای که در ناحیه مجاز همان لایه قرار دارد
 
     اگر هر دو خاموش باشند، ماسک None برمی‌گردد یعنی «همه‌جا آزاد است»
     و برنامه دقیقاً مثل قبل رفتار می‌کند (سازگاری کامل با نسخه قدیمی).
@@ -98,35 +99,170 @@ class EditMaskGuard:
             return False
         return bool(stack.active.locked)
 
-    def active_mask(self):
-        """ماسک نهایی «اجازه نوشتن»؛ None یعنی همه‌جا آزاد است."""
-        # فاز ۵: لایه قفل‌شده اصلاً قابل نوشتن نیست
+    def active_mask(self, respect_color: bool = True,
+                    respect_selection: bool = True,
+                    respect_work_area: bool = True,
+                    force_selection: bool = False):
+        """ماسک نهایی اجازه نوشتن؛ None یعنی هیچ محدودیتی فعال نیست.
+
+        قفل لایه، محدوده کاری لایه، قفل رنگ و قفل انتخاب همگی در یک
+        مسیر مرکزی ترکیب می‌شوند تا ابزارهای مختلف نتوانند محدودیت‌ها
+        را با نوشتن مستقیم روی ماتریس دور بزنند.
+        """
         if self.layer_locked():
             return np.zeros(self.model.matrix.shape, dtype=bool)
 
         parts = []
+        stack = getattr(self.model, "layers", None)
+        if respect_work_area and stack is not None:
+            work_area = getattr(stack.active, "work_area", None)
+            if work_area is not None:
+                work_area = np.asarray(work_area, dtype=bool)
+                if work_area.shape != self.model.matrix.shape:
+                    return np.zeros(self.model.matrix.shape, dtype=bool)
+                parts.append(work_area)
 
-        if self.lock_to_checked_colors:
+        if respect_color and self.lock_to_checked_colors:
             cm = self.color_mask()
             if cm is not None:
                 parts.append(cm)
 
-        if self.lock_to_selection and self._region_mask is not None:
+        if (respect_selection and (self.lock_to_selection or force_selection)
+                and self._region_mask is not None):
+            if self._region_mask.shape != self.model.matrix.shape:
+                return np.zeros(self.model.matrix.shape, dtype=bool)
             parts.append(self._region_mask)
 
         if not parts:
             return None
-        if len(parts) == 1:
-            return parts[0]
-
         result = parts[0]
         for extra in parts[1:]:
             result = result & extra
         return result
 
+    def allows_mask(self, mask) -> bool:
+        """آیا تمام گره‌های ماسک‌شده مجاز به تغییر هستند؟"""
+        target = np.asarray(mask, dtype=bool)
+        if target.shape != self.model.matrix.shape:
+            raise ValueError("ابعاد ماسک عملیات با نقشه یکی نیست.")
+        if not target.any():
+            return True
+        allowed = self.active_mask()
+        return allowed is None or bool(np.all(allowed[target]))
+
+    def preview_write_mask(self, mask, values) -> int:
+        """تعداد گره‌هایی که یک نوشتن ماسک‌دار واقعاً تغییر می‌دهد؛ بدون اعمال."""
+        target = np.asarray(mask, dtype=bool)
+        if target.shape != self.model.matrix.shape:
+            raise ValueError("ابعاد ماسک عملیات با نقشه یکی نیست.")
+        allowed = self.active_mask()
+        if allowed is not None:
+            target = target & allowed
+        if not target.any():
+            return 0
+
+        values = np.asarray(values, dtype=self.model.matrix.dtype)
+        if values.ndim == 0:
+            changed = target & (self.model.matrix != values.item())
+        else:
+            if values.shape != self.model.matrix.shape:
+                raise ValueError("ماتریس مقادیر جدید با نقشه هم‌اندازه نیست.")
+            changed = target & (self.model.matrix != values)
+        return int(np.count_nonzero(changed))
+
+    def write_masked(self, mask, values) -> int:
+        """نوشتن مقدار یا ماتریس فقط در گره‌های مجاز."""
+        target = np.asarray(mask, dtype=bool)
+        if target.shape != self.model.matrix.shape:
+            raise ValueError("ابعاد ماسک عملیات با نقشه یکی نیست.")
+        allowed = self.active_mask()
+        if allowed is not None:
+            target = target & allowed
+        if not target.any():
+            return 0
+
+        values = np.asarray(values, dtype=self.model.matrix.dtype)
+        if values.ndim == 0:
+            changed = target & (self.model.matrix != values.item())
+            self.model.matrix[changed] = values.item()
+        else:
+            if values.shape != self.model.matrix.shape:
+                raise ValueError("ماتریس مقادیر جدید با نقشه هم‌اندازه نیست.")
+            changed = target & (self.model.matrix != values)
+            self.model.matrix[changed] = values[changed]
+        return int(np.count_nonzero(changed))
+
+    def preview_write_region(self, x: int, y: int, values, mask=None,
+                            respect_color: bool = True,
+                            respect_selection: bool = True) -> int:
+        """تعداد تغییرات بافر محلی بدون اعمال آن."""
+        values = np.asarray(values, dtype=self.model.matrix.dtype)
+        if values.ndim != 2:
+            raise ValueError("بافر نوشتن باید دوبعدی باشد.")
+        bh, bw = values.shape
+        local_mask = (np.ones((bh, bw), dtype=bool) if mask is None
+                      else np.asarray(mask, dtype=bool))
+        if local_mask.shape != values.shape:
+            raise ValueError("ابعاد ماسک بافر با خود بافر یکی نیست.")
+
+        x, y = int(x), int(y)
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(self.model.width, x + bw), min(self.model.height, y + bh)
+        if x1 <= x0 or y1 <= y0:
+            return 0
+        sx0, sy0 = x0 - x, y0 - y
+        sx1, sy1 = sx0 + (x1 - x0), sy0 + (y1 - y0)
+        local_mask = local_mask[sy0:sy1, sx0:sx1]
+        src = values[sy0:sy1, sx0:sx1]
+        current = self.model.matrix[y0:y1, x0:x1]
+        allowed = self.active_mask(respect_color=respect_color,
+                                   respect_selection=respect_selection)
+        if allowed is not None:
+            local_mask = local_mask & allowed[y0:y1, x0:x1]
+        return int(np.count_nonzero(local_mask & (current != src)))
+
+    def write_region(self, x: int, y: int, values, mask=None,
+                     respect_color: bool = True,
+                     respect_selection: bool = True) -> int:
+        """نوشتن بافر دوبعدی در مختصات بوم با رعایت همه محدودیت‌ها."""
+        values = np.asarray(values, dtype=self.model.matrix.dtype)
+        if values.ndim != 2:
+            raise ValueError("بافر نوشتن باید دوبعدی باشد.")
+        bh, bw = values.shape
+        if mask is None:
+            local_mask = np.ones((bh, bw), dtype=bool)
+        else:
+            local_mask = np.asarray(mask, dtype=bool)
+            if local_mask.shape != values.shape:
+                raise ValueError("ابعاد ماسک بافر با خود بافر یکی نیست.")
+
+        x, y = int(x), int(y)
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(self.model.width, x + bw), min(self.model.height, y + bh)
+        if x1 <= x0 or y1 <= y0:
+            return 0
+
+        sx0, sy0 = x0 - x, y0 - y
+        sx1, sy1 = sx0 + (x1 - x0), sy0 + (y1 - y0)
+        local_mask = local_mask[sy0:sy1, sx0:sx1]
+        src = values[sy0:sy1, sx0:sx1]
+        current = self.model.matrix[y0:y1, x0:x1]
+
+        allowed = self.active_mask(respect_color=respect_color,
+                                   respect_selection=respect_selection)
+        if allowed is not None:
+            local_mask = local_mask & allowed[y0:y1, x0:x1]
+        if not local_mask.any():
+            return 0
+
+        changed = local_mask & (current != src)
+        current[changed] = src[changed]
+        return int(np.count_nonzero(changed))
+
     def is_restricted(self) -> bool:
         """آیا در حال حاضر محدودیتی فعال است؟"""
-        return self.active_mask() is not None
+        mask = self.active_mask()
+        return mask is not None and not bool(np.all(mask))
 
     def allows(self, x: int, y: int) -> bool:
         """آیا نوشتن روی گره (x, y) مجاز است؟"""
@@ -164,15 +300,17 @@ class EditMaskGuard:
                 f"{new_matrix.shape} در برابر {self.model.matrix.shape}"
             )
 
-        m = self.active_mask()
-        if m is None:
-            changed = int(np.count_nonzero(new_matrix != self.model.matrix))
-            self.model.matrix = new_matrix.copy()
-            return changed
-
-        changed_mask = m & (new_matrix != self.model.matrix)
+        allowed = self.active_mask()
+        changed_mask = (new_matrix != self.model.matrix)
+        if allowed is not None:
+            changed_mask &= allowed
         changed = int(np.count_nonzero(changed_mask))
-        self.model.matrix[changed_mask] = new_matrix[changed_mask]
+        if changed:
+            # ماتریس فعال را درجا به‌روزرسانی کن؛ setter مدل ماسک مالکیت
+            # لایه را به all-True تبدیل می‌کند و شفافیت لایه را از بین می‌برد.
+            self.model.matrix[changed_mask] = new_matrix[changed_mask]
+            if hasattr(self.model, "sync_active_mask"):
+                self.model.sync_active_mask()
         return changed
 
     def preview_affected(self, new_matrix) -> int:
@@ -201,6 +339,10 @@ class EditMaskGuard:
             bits.append(f"فقط {n} رنگ از {total} رنگ")
         if self.lock_to_selection and self._region_mask is not None:
             bits.append("فقط داخل محدوده انتخابی")
+        stack = getattr(self.model, "layers", None)
+        work_area = getattr(stack.active, "work_area", None) if stack is not None else None
+        if work_area is not None and not np.asarray(work_area, dtype=bool).all():
+            bits.append("فقط داخل محدوده کاری لایه")
 
         if not bits:
             return "🔓 بدون محدودیت — ویرایش روی کل نقشه"

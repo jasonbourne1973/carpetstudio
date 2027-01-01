@@ -1072,11 +1072,44 @@ class MainWindow(QMainWindow):
 
     def on_reverse_coding_parsed(self, parsed_matrix):
         m = self.canvas.model
-        parsed_matrix = np.asarray(parsed_matrix, dtype=np.uint8)
+        raw = np.asarray(parsed_matrix)
+        if raw.ndim != 2 or raw.shape != (m.height, m.width):
+            QMessageBox.warning(
+                self, "ابعاد نقشه نامعتبر",
+                "ابعاد نقشه کدبندی‌شده با طرح فعلی یکسان نیست؛ هیچ تغییری اعمال نشد."
+            )
+            return
+        if not np.issubdtype(raw.dtype, np.integer) or (raw.size and (
+                int(raw.min()) < 0 or int(raw.max()) > 255)):
+            QMessageBox.warning(
+                self, "کد رنگ نامعتبر",
+                "کدهای رنگ نقشه واردشده باید اعداد صحیح بین ۰ تا ۲۵۵ باشند."
+            )
+            return
+        parsed_matrix = raw.astype(np.uint8, copy=False)
 
-        # کدهای رنگی که در کارت رنگ نیستند را به کاربر گزارش بده
+        # ورود کدبندی، جایگزینی کامل نقشه است؛ روی چندلایه یا زیر هر
+        # محدودیت ویرایش نباید فقط بخشی از پروژه را بازنویسی کند.
+        layers = getattr(m, "layers", None)
+        if layers is not None and len(layers.layers) > 1:
+            QMessageBox.warning(
+                self, "ورود نقشه متوقف شد",
+                "برای جلوگیری از تخت‌شدن یا از دست رفتن لایه‌ها، ابتدا "
+                "لایه‌ها را یکی کنید و سپس نقشه کدبندی را وارد کنید."
+            )
+            return
+        allowed = m.guard.active_mask()
+        if allowed is not None and not bool(np.all(allowed)):
+            QMessageBox.warning(
+                self, "محدودیت ویرایش فعال است",
+                "ورود نقشه کدبندی کل بوم را جایگزین می‌کند. ابتدا قفل‌ها، "
+                "انتخاب محدودکننده و محدوده کاری را بردارید."
+            )
+            return
+
+        # کدهای رنگی که در کارت رنگ نیستند را پیش از تغییر شناسایی کن.
         used = set(int(v) for v in np.unique(parsed_matrix))
-        known = {p["id"] for p in m.palette}
+        known = {int(p["id"]) for p in m.palette}
         unknown = sorted(used - known)
         if unknown:
             resp = QMessageBox.question(
@@ -1087,19 +1120,26 @@ class MainWindow(QMainWindow):
             )
             if resp != QMessageBox.Yes:
                 return
-            for cid in unknown:
-                if cid >= CarpetModel.MAX_PALETTE_COLORS:
-                    continue
-                shade = 60 + (cid * 37) % 160
-                m.palette.append({
-                    "id": int(cid),
-                    "rgb": (shade, shade, shade),
-                    "name": f"رنگ واردشده {cid}",
-                    "thread": "معمولی",
-                    "checked": True,
-                })
+            if len(m.palette) + len(unknown) > CarpetModel.MAX_PALETTE_COLORS:
+                QMessageBox.warning(
+                    self, "ظرفیت کارت رنگ",
+                    "برای افزودن همه کدهای ناشناخته ظرفیت کافی در کارت رنگ وجود ندارد؛ "
+                    "هیچ تغییری اعمال نشد."
+                )
+                return
 
+        # تاریخچه باید قبل از تغییر ماتریس و پالت ثبت شود تا Undo هر دو را
+        # به وضعیت قبلی برگرداند.
         self.canvas.commit_history("ورود نقشه کدبندی عددی")
+        for cid in unknown:
+            shade = 60 + (cid * 37) % 160
+            m.palette.append({
+                "id": int(cid),
+                "rgb": (shade, shade, shade),
+                "name": f"رنگ واردشده {cid}",
+                "thread": "معمولی",
+                "checked": True,
+            })
         m.matrix = parsed_matrix
         self.canvas._update_qimage_cache()
         self.canvas.update()

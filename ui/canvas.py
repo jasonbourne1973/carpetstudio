@@ -789,8 +789,6 @@ class KnotCanvas(QWidget):
         label = "درج متن و کتیبه"
         if getattr(self, "pending_text_content", ""):
             label = f"درج متن «{self.pending_text_content}»"
-        self.commit_history(label)
-
         mask = np.asarray(self.pending_text_mask, dtype=bool)
         th, tw = mask.shape
         H, W = self.model.height, self.model.width
@@ -800,8 +798,11 @@ class KnotCanvas(QWidget):
 
         if x1 >= x0 and y1 >= y0:
             sub = mask[y0 - start_ky:y1 - start_ky + 1, x0 - start_kx:x1 - start_kx + 1]
-            region = self.model.matrix[y0:y1 + 1, x0:x1 + 1]
-            region[sub] = self.active_color_id
+            target = np.zeros(self.model.matrix.shape, dtype=bool)
+            target[y0:y1 + 1, x0:x1 + 1] = sub
+            if self.model.guard.preview_write_mask(target, self.active_color_id):
+                self.commit_history(label)
+                self.model.guard.write_masked(target, self.active_color_id)
 
         self.pending_text_mask = None
         self.pending_text_content = ""
@@ -1001,6 +1002,43 @@ class KnotCanvas(QWidget):
         except Exception:
             pass
 
+    def _rect_mask(self, rect):
+        """ساخت ماسک سراسری از مستطیل شامل مرزها."""
+        mask = np.zeros(self.model.matrix.shape, dtype=bool)
+        if rect is None:
+            return mask
+        x0, y0, x1, y1 = rect
+        x0, x1 = max(0, x0), min(self.model.width - 1, x1)
+        y0, y1 = max(0, y0), min(self.model.height - 1, y1)
+        if x1 >= x0 and y1 >= y0:
+            mask[y0:y1 + 1, x0:x1 + 1] = True
+        return mask
+
+    def _global_mask_from_local(self, local_mask, x: int, y: int):
+        """قرار دادن ماسک محلی روی بوم با برش لبه‌ها."""
+        local_mask = np.asarray(local_mask, dtype=bool)
+        full = np.zeros(self.model.matrix.shape, dtype=bool)
+        h, w = local_mask.shape
+        x0, y0 = max(0, int(x)), max(0, int(y))
+        x1, y1 = min(self.model.width, int(x) + w), min(self.model.height, int(y) + h)
+        if x1 <= x0 or y1 <= y0:
+            return full
+        sx0, sy0 = x0 - int(x), y0 - int(y)
+        full[y0:y1, x0:x1] = local_mask[sy0:sy0 + y1 - y0,
+                                         sx0:sx0 + x1 - x0]
+        return full
+
+    def _centered_position(self, shape, cx: float, cy: float):
+        """محاسبه مبدأ چسباندن بافر در مرکز، بدون اعمال تغییر."""
+        h, w = shape[:2]
+        tx = int(round(cx - w / 2.0))
+        ty = int(round(cy - h / 2.0))
+        if w <= self.model.width:
+            tx = min(max(tx, 0), self.model.width - w)
+        if h <= self.model.height:
+            ty = min(max(ty, 0), self.model.height - h)
+        return tx, ty
+
     def copy_selection_to_buffer(self) -> bool:
         r = self.selection_rect()
         if not r:
@@ -1014,12 +1052,14 @@ class KnotCanvas(QWidget):
     def cut_selection_to_buffer(self) -> bool:
         if not self.copy_selection_to_buffer():
             return False
-        self.commit_history("برش محدوده انتخابی")
         r = self.selection_rect()
-        if self.selection_mask is not None:
-            self.model.matrix[self.selection_mask] = 0
-        else:
-            self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1] = 0
+        target = (self.selection_mask.copy() if self.selection_mask is not None
+                  else self._rect_mask(r))
+        if self.model.guard.preview_write_mask(target, 0) == 0:
+            self._hint("🔒 محدوده انتخابی قابل برش نیست؛ قفل ویرایش یا محدوده کاری را بررسی کنید.")
+            return False
+        self.commit_history("برش محدوده انتخابی")
+        self.model.guard.write_masked(target, 0)
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1029,11 +1069,13 @@ class KnotCanvas(QWidget):
         r = self.selection_rect()
         if not r:
             return
+        target = (self.selection_mask.copy() if self.selection_mask is not None
+                  else self._rect_mask(r))
+        if self.model.guard.preview_write_mask(target, 0) == 0:
+            self._hint("🔒 محدوده انتخابی قابل حذف نیست؛ قفل ویرایش یا محدوده کاری را بررسی کنید.")
+            return
         self.commit_history("حذف محدوده انتخابی")
-        if self.selection_mask is not None:
-            self.model.matrix[self.selection_mask] = 0
-        else:
-            self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1] = 0
+        self.model.guard.write_masked(target, 0)
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1046,8 +1088,8 @@ class KnotCanvas(QWidget):
         y1 = min(self.model.height - 1, ty + bh - 1)
         if x1 < x0 or y1 < y0:
             return None
-        self.model.matrix[y0:y1 + 1, x0:x1 + 1] = buf[y0 - ty:y1 - ty + 1, x0 - tx:x1 - tx + 1]
-        return (x0, y0, x1, y1)
+        written = self.model.guard.write_region(tx, ty, buf)
+        return (x0, y0, x1, y1) if written else None
 
     def _blit_centered(self, buf, cx: float, cy: float):
         """چسباندن بافر روی مرکز (cx, cy)؛ اگر جا شود کامل داخل بوم می‌ماند وگرنه برش می‌خورد."""
@@ -1078,6 +1120,7 @@ class KnotCanvas(QWidget):
             self.selection_start = (placed[0], placed[1])
             self.selection_end = (placed[2], placed[3])
             self.has_active_selection = True
+            self.sync_guard_region()
             bw = placed[2] - placed[0] + 1
             bh = placed[3] - placed[1] + 1
             self._hint(f"📌 چسبانده شد ({bw}×{bh} گره).")
@@ -1090,18 +1133,36 @@ class KnotCanvas(QWidget):
         if not r:
             self._hint("⚠️ محدوده فعالی وجود ندارد.")
             return
-        buf = self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1].copy()
+        x0, y0, x1, y1 = r
+        buf = self.model.matrix[y0:y1 + 1, x0:x1 + 1].copy()
+        local_mask = (self.selection_mask[y0:y1 + 1, x0:x1 + 1].copy()
+                      if self.selection_mask is not None
+                      else np.ones(buf.shape, dtype=bool))
         k = {1: 3, 2: 2, 3: 1}.get(times_cw, 3)
         rotated = np.rot90(buf, k=k)
+        rotated_mask = np.rot90(local_mask, k=k).copy()
+        source_mask = self._global_mask_from_local(local_mask, x0, y0)
+        cx = (x0 + x1) / 2.0
+        cy = (y0 + y1) / 2.0
+        tx, ty = self._centered_position(rotated.shape, cx, cy)
+        destination_mask = self._global_mask_from_local(rotated_mask, tx, ty)
+        if (not self.model.guard.allows_mask(source_mask)
+                or not self.model.guard.allows_mask(destination_mask)):
+            self._hint("🔒 چرخش انجام نشد؛ بخشی از مبدأ یا مقصد خارج از محدوده مجاز است.")
+            return
+        if (self.model.guard.preview_write_mask(source_mask, 0) == 0
+                and self.model.guard.preview_write_region(tx, ty, rotated, rotated_mask) == 0):
+            return
         self.commit_history("چرخش محدوده انتخابی")
-        self.selection_mask = None
-        self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1] = 0
-        cx = (r[0] + r[2]) / 2.0
-        cy = (r[1] + r[3]) / 2.0
-        placed = self._blit_centered(rotated, cx, cy)
+        self.model.guard.write_masked(source_mask, 0)
+        placed = self.model.guard.write_region(tx, ty, rotated, rotated_mask)
         if placed:
-            self.selection_start = (placed[0], placed[1])
-            self.selection_end = (placed[2], placed[3])
+            ys, xs = np.where(destination_mask)
+            if ys.size:
+                self.selection_start = (int(xs.min()), int(ys.min()))
+                self.selection_end = (int(xs.max()), int(ys.max()))
+                self.selection_mask = destination_mask
+                self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1112,11 +1173,26 @@ class KnotCanvas(QWidget):
         if not r:
             self._hint("⚠️ محدوده فعالی وجود ندارد.")
             return
-        buf = self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1].copy()
+        x0, y0, x1, y1 = r
+        buf = self.model.matrix[y0:y1 + 1, x0:x1 + 1].copy()
+        local_mask = (self.selection_mask[y0:y1 + 1, x0:x1 + 1].copy()
+                      if self.selection_mask is not None
+                      else np.ones(buf.shape, dtype=bool))
         flipped = np.fliplr(buf) if horizontal else np.flipud(buf)
+        flipped_mask = np.fliplr(local_mask) if horizontal else np.flipud(local_mask)
+        source_mask = self._global_mask_from_local(local_mask, x0, y0)
+        destination_mask = self._global_mask_from_local(flipped_mask, x0, y0)
+        if (not self.model.guard.allows_mask(source_mask)
+                or not self.model.guard.allows_mask(destination_mask)):
+            self._hint("🔒 آینه‌سازی انجام نشد؛ مبدأ یا مقصد خارج از محدوده مجاز است.")
+            return
+        if self.model.guard.preview_write_region(x0, y0, flipped, flipped_mask) <= 0:
+            self._hint("🔒 آینه‌سازی در محدوده مجاز تغییری ایجاد نمی‌کند.")
+            return
         self.commit_history("آینه محدوده انتخابی")
-        self.selection_mask = None
-        self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1] = flipped
+        self.model.guard.write_region(x0, y0, flipped, flipped_mask)
+        self.selection_mask = self._global_mask_from_local(flipped_mask, x0, y0)
+        self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1138,17 +1214,35 @@ class KnotCanvas(QWidget):
             return
         new_w = max(1, min(int(new_w), self.model.width))
         new_h = max(1, min(int(new_h), self.model.height))
-        buf = self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1].copy()
+        x0, y0, x1, y1 = r
+        buf = self.model.matrix[y0:y1 + 1, x0:x1 + 1].copy()
+        local_mask = (self.selection_mask[y0:y1 + 1, x0:x1 + 1].copy()
+                      if self.selection_mask is not None
+                      else np.ones(buf.shape, dtype=bool))
         resized = cv2.resize(buf, (new_w, new_h), interpolation=cv2.INTER_NEAREST)
+        resized_mask = cv2.resize(local_mask.astype(np.uint8),
+                                  (new_w, new_h), interpolation=cv2.INTER_NEAREST).astype(bool)
+        source_mask = self._global_mask_from_local(local_mask, x0, y0)
+        cx = (x0 + x1) / 2.0
+        cy = (y0 + y1) / 2.0
+        tx, ty = self._centered_position(resized.shape, cx, cy)
+        destination_mask = self._global_mask_from_local(resized_mask, tx, ty)
+        if (not self.model.guard.allows_mask(source_mask)
+                or not self.model.guard.allows_mask(destination_mask)):
+            self._hint("🔒 تغییر اندازه انجام نشد؛ بخشی از مبدأ یا مقصد خارج از محدوده مجاز است.")
+            return
+        if (self.model.guard.preview_write_mask(source_mask, 0) == 0
+                and self.model.guard.preview_write_region(tx, ty, resized, resized_mask) == 0):
+            return
         self.commit_history("تغییر اندازه محدوده")
-        self.selection_mask = None
-        self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1] = 0
-        cx = (r[0] + r[2]) / 2.0
-        cy = (r[1] + r[3]) / 2.0
-        placed = self._blit_centered(resized, cx, cy)
-        if placed:
-            self.selection_start = (placed[0], placed[1])
-            self.selection_end = (placed[2], placed[3])
+        self.model.guard.write_masked(source_mask, 0)
+        self.model.guard.write_region(tx, ty, resized, resized_mask)
+        ys, xs = np.where(destination_mask)
+        if ys.size:
+            self.selection_start = (int(xs.min()), int(ys.min()))
+            self.selection_end = (int(xs.max()), int(ys.max()))
+            self.selection_mask = destination_mask
+            self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1180,6 +1274,7 @@ class KnotCanvas(QWidget):
         self.selection_end = (self.selection_end[0] + dx, self.selection_end[1] + dy)
         if self.selection_mask is not None:
             self.selection_mask = self._shift_mask(self.selection_mask, dx, dy)
+        self.sync_guard_region()
         self.update()
 
     def _finish_move(self):
@@ -1198,14 +1293,31 @@ class KnotCanvas(QWidget):
         if (nx, ny) == (ox, oy):
             self.update()
             return
+        source_mask = self._rect_mask((ox, oy, ox + buf.shape[1] - 1,
+                                       oy + buf.shape[0] - 1))
+        destination_mask = self._global_mask_from_local(
+            np.ones(buf.shape, dtype=bool), nx, ny)
+        if (not self.model.guard.allows_mask(source_mask)
+                or not self.model.guard.allows_mask(destination_mask)):
+            self._hint("🔒 جابه‌جایی انجام نشد؛ مبدأ یا مقصد خارج از محدوده مجاز است.")
+            self.update()
+            return
+        if (self.model.guard.preview_write_mask(source_mask, 0) == 0
+                and self.model.guard.preview_write_region(nx, ny, buf) == 0):
+            self.update()
+            return
         self.commit_history("جابه‌جایی محدوده")
-        self.selection_mask = None
-        self.model.matrix[oy:oy + buf.shape[0], ox:ox + buf.shape[1]] = 0
-        placed = self._blit_top_left(buf, nx, ny)
+        self.model.guard.write_masked(source_mask, 0)
+        placed = self.model.guard.write_region(nx, ny, buf)
         if placed:
-            self.selection_start = (placed[0], placed[1])
-            self.selection_end = (placed[2], placed[3])
+            placed_rect = (max(0, nx), max(0, ny),
+                           min(self.model.width - 1, nx + buf.shape[1] - 1),
+                           min(self.model.height - 1, ny + buf.shape[0] - 1))
+            self.selection_start = (placed_rect[0], placed_rect[1])
+            self.selection_end = (placed_rect[2], placed_rect[3])
+            self.selection_mask = destination_mask
             self.has_active_selection = True
+            self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1533,11 +1645,8 @@ class KnotCanvas(QWidget):
         x1, y1 = min(w - 1, tx + bw - 1), min(h - 1, ty + bh - 1)
         if x1 < x0 or y1 < y0:
             return None
-        sub = buf[y0 - ty:y1 - ty + 1, x0 - tx:x1 - tx + 1]
-        msub = mask[y0 - ty:y1 - ty + 1, x0 - tx:x1 - tx + 1]
-        region = self.model.matrix[y0:y1 + 1, x0:x1 + 1]
-        region[msub] = sub[msub]
-        return (x0, y0, x1, y1)
+        written = self.model.guard.write_region(tx, ty, buf, mask)
+        return (x0, y0, x1, y1) if written else None
 
     def insert_motif(self, rgb: np.ndarray, transparent: bool,
                      tx: int = None, ty: int = None):
@@ -1570,6 +1679,7 @@ class KnotCanvas(QWidget):
                               min(self.model.height - 1, ty + mh - 1))
         self.selection_mask = None
         self.has_active_selection = True
+        self.sync_guard_region()
 
         self._cache_dirty = True
         self.model_updated.emit()
@@ -1578,13 +1688,9 @@ class KnotCanvas(QWidget):
 
     def operation_mask(self, respect_color_mask: bool = True,
                        respect_selection: bool = True) -> np.ndarray:
-        """ماسک بولین گره‌هایی که عملیات باید روی آن‌ها اعمال شود.
-
-        ترکیب «محدوده انتخابی» و «رنگ‌های تیک‌خورده کارت رنگ».
-        پایه سیستم «عملیات فقط روی رنگ‌های انتخاب‌شده».
-        """
-        H, W = self.model.height, self.model.width
-        mask = np.ones((H, W), dtype=bool)
+        """ماسک عملیات گروهی با رعایت انتخاب، رنگ، قفل لایه و work area."""
+        mask = np.ones(self.model.matrix.shape, dtype=bool)
+        guard = self.model.guard
 
         if respect_selection and self.has_active_selection:
             if self.selection_mask is not None:
@@ -1592,20 +1698,18 @@ class KnotCanvas(QWidget):
             else:
                 r = self.selection_rect()
                 if r is not None:
-                    sel = np.zeros((H, W), dtype=bool)
-                    # فاز ۲: رفع باگ — selection_rect یک تاپل (x0,y0,x1,y1)
-                    # است نه QRect؛ نسخه قبلی r.top() صدا می‌زد و برنامه
-                    # هنگام گرادیان روی محدوده کرش می‌کرد.
-                    sel[r[1]:r[3] + 1, r[0]:r[2] + 1] = True
-                    mask &= sel
+                    mask &= self._rect_mask(r)
 
         if respect_color_mask:
-            checked = self.model.get_checked_color_ids()
-            all_ids = {p["id"] for p in self.model.palette}
-            # اگر همه رنگ‌ها تیک دارند، محدودیتی اعمال نمی‌شود
-            if checked and checked != all_ids:
-                mask &= np.isin(self.model.matrix, list(checked))
+            color_mask = guard.color_mask()
+            if color_mask is not None:
+                mask &= color_mask
 
+        base_mask = guard.active_mask(
+            respect_color=False, respect_selection=False,
+            respect_work_area=True)
+        if base_mask is not None:
+            mask &= base_mask
         return mask
 
     def motif_border(self, name: str, gap: int = 2, margin: int = 0,
@@ -1681,6 +1785,7 @@ class KnotCanvas(QWidget):
             self.selection_end = (x1, y1)
             self.selection_mask = None
             self.has_active_selection = True
+            self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.history_changed.emit()
@@ -1730,6 +1835,8 @@ class KnotCanvas(QWidget):
             self.selection_start = (x0, y0)
             self.selection_end = (x1, y1)
             self.has_active_selection = True
+            self.selection_mask = None
+            self.sync_guard_region()
             self._hint(f"🔲 موتیف {rows}×{cols} تکرار شد.")
         self._cache_dirty = True
         self.model_updated.emit()
@@ -1749,7 +1856,6 @@ class KnotCanvas(QWidget):
         thickness = max(1, thickness)
         if not (top or bottom or left or right):
             return
-        self.commit_history("قاب حاشیه")
         W, H = self.model.width, self.model.height
         cid = self.active_color_id
         # فاز ۲: قاب حاشیه هم قفل رنگ را رعایت می‌کند
@@ -1763,12 +1869,11 @@ class KnotCanvas(QWidget):
         if right:
             band[:, W - thickness:W] = True
 
-        if self.model.guard.lock_to_checked_colors:
-            cm = self.model.guard.color_mask()
-            if cm is not None:
-                band &= cm
-
-        self.model.matrix[band] = cid
+        if self.model.guard.preview_write_mask(band, cid) == 0:
+            self._hint("🔒 در محدوده قاب، گره مجاز برای تغییر وجود ندارد.")
+            return
+        self.commit_history("قاب حاشیه")
+        self.model.guard.write_masked(band, cid)
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1783,25 +1888,14 @@ class KnotCanvas(QWidget):
         ex = min(self.model.width - 1, max(self.selection_start[0], self.selection_end[0]))
         ey = min(self.model.height - 1, max(self.selection_start[1], self.selection_end[1]))
 
+        target = (self.selection_mask.copy() if self.selection_mask is not None
+                  else self._rect_mask((sx, sy, ex, ey)))
+        painted = self.model.guard.preview_write_mask(target, self.active_color_id)
+        if painted <= 0:
+            self._hint("🔒 در محدوده انتخابی گره مجازی برای رنگ‌آمیزی وجود ندارد.")
+            return
         self.commit_history("رنگ‌آمیزی محدوده انتخابی")
-
-        # --- فاز ۲: رنگ‌آمیزی هم قفل رنگ را رعایت می‌کند ---
-        # ماسک هدف = محدوده انتخابی، و اگر قفل رنگ روشن باشد فقط
-        # گره‌هایی که رنگشان تیک دارد.
-        target = np.zeros(self.model.matrix.shape, dtype=bool)
-        if self.selection_mask is not None:
-            target |= self.selection_mask
-        else:
-            target[sy:ey + 1, sx:ex + 1] = True
-
-        guard = self.model.guard
-        if guard.lock_to_checked_colors:
-            cm = guard.color_mask()
-            if cm is not None:
-                target &= cm
-
-        painted = int(np.count_nonzero(target))
-        self.model.matrix[target] = self.active_color_id
+        self.model.guard.write_masked(target, self.active_color_id)
         self._hint(f"🎨 {painted:,} گره رنگ شد.")
         self._cache_dirty = True
         self.model_updated.emit()
