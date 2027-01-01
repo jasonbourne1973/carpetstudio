@@ -264,11 +264,18 @@ class LayerStack:
 
     def merge_down(self, index=None) -> int:
         """ادغام لایه با لایه بلافاصله زیرش. خروجی: ایندکس لایه حاصل."""
-        index = self.active_index if index is None else index
-        if index <= 0:
-            raise ValueError("زیر این لایه چیزی نیست که با آن ادغام شود.")
+        index = self.active_index if index is None else int(index)
+        if not (1 <= index < len(self.layers)):
+            raise ValueError("برای ادغام، یک لایه بالای لایه دیگری انتخاب کنید.")
         top = self.layers[index]
         bottom = self.layers[index - 1]
+        # یک لایه واحد نمی‌تواند وضعیت نمایش دو لایه با visibility متفاوت
+        # را بدون از دست دادن محتوای پنهان یا تغییر خروجی بصری بازنمایی کند.
+        if top.visible != bottom.visible:
+            raise ValueError(
+                "نمایش دو لایه یکسان نیست. برای ادغام، ابتدا هر دو لایه را "
+                "نمایان یا هر دو را مخفی کنید."
+            )
         # گره‌های لایه بالایی روی لایه پایینی می‌نشینند
         bottom.matrix[top.mask] = top.matrix[top.mask]
         bottom.mask |= top.mask
@@ -283,11 +290,13 @@ class LayerStack:
     def flatten(self) -> int:
         """ادغام همه لایه‌ها در یک لایه واحد."""
         comp, own = self.composite(with_mask=True)
-        if any(layer.work_area is None for layer in self.layers):
+        visible_layers = [layer for layer in self.layers if layer.visible]
+        if not visible_layers or any(
+                layer.work_area is None for layer in visible_layers):
             merged_work_area = None
         else:
             merged_work_area = np.logical_or.reduce(
-                [layer.work_area for layer in self.layers])
+                [layer.work_area for layer in visible_layers])
         base = Layer("لایه پایه", comp, np.ones(comp.shape, dtype=bool),
                      work_area=merged_work_area)
         self.layers = [base]
