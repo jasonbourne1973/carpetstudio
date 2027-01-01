@@ -661,9 +661,6 @@ def main():
         return f"{alive} منو زنده و سالم نگه داشته شد"
     check("عمر منوها — رفع باگ QMenu already deleted", c_menulife)
 
-    print("=" * 62)
-    good = sum(1 for ok, _, _ in results if ok)
-    print(f"  نتیجه: {good} از {len(results)} بررسی موفق")
     # ---- P0-03: scope boundary regression checks ----
     def c_scope_cleanup():
         from openpyxl import load_workbook
@@ -701,6 +698,11 @@ def main():
         return "گزارش‌های طراحی بدون هزینه/مواد/سفارش/کارگاه و بدون برچسب صوتی"
 
     check("P0-03 — مرز محدوده محصول", c_scope_cleanup)
+
+    print("=" * 62)
+    good = sum(1 for ok, _, _ in results if ok)
+    print(f"  نتیجه: {good} از {len(results)} بررسی موفق")
+
 
     print("=" * 62)
     if good < len(results):
