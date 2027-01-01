@@ -1,0 +1,212 @@
+# -*- coding: utf-8 -*-
+"""
+نگهبان ویرایش / ماسک فعال (Edit Mask Guard) — فاز ۲
+======================================================
+مسئله‌ای که حل می‌کند:
+    تا پیش از فاز ۲، تیک‌های کارت رنگ فقط برای «کم‌رنگ نشان دادن» بودند و
+    هیچ عملیاتی به آن‌ها اهمیت نمی‌داد. همچنین قلم و سطل رنگ از مرز محدوده
+    انتخابی بیرون می‌زدند.
+
+راه‌حل:
+    یک ماسک بولین هم‌اندازه نقشه ساخته می‌شود که می‌گوید «اجازه نوشتن روی
+    کدام گره‌ها را داریم». این ماسک از اشتراک (AND) دو شرط ساخته می‌شود:
+
+        ۱) قفل رنگ    : گره‌ای که رنگ فعلی‌اش در کارت رنگ تیک دارد
+        ۲) قفل محدوده : گره‌ای که داخل محدوده انتخابی است
+
+    اگر هر دو خاموش باشند، ماسک None برمی‌گردد یعنی «همه‌جا آزاد است»
+    و برنامه دقیقاً مثل قبل رفتار می‌کند (سازگاری کامل با نسخه قدیمی).
+"""
+import numpy as np
+
+
+class EditMaskGuard:
+    """نگهبان ماسک ویرایش که به یک CarpetModel وصل می‌شود."""
+
+    def __init__(self, model):
+        self.model = model
+
+        # آیا عملیات فقط روی رنگ‌های تیک‌خورده اعمال شود؟
+        self.lock_to_checked_colors = False
+
+        # آیا عملیات فقط داخل محدوده انتخابی اعمال شود؟
+        self.lock_to_selection = True
+
+        # ماسک محدوده انتخابی؛ توسط بوم (canvas) پر می‌شود
+        self._region_mask = None
+
+    # =====================================================================
+    # ماسک محدوده انتخابی
+    # =====================================================================
+    def set_region_mask(self, mask):
+        """ثبت ماسک محدوده انتخابی."""
+        if mask is None:
+            self._region_mask = None
+            return
+        arr = np.asarray(mask, dtype=bool)
+        if arr.shape != self.model.matrix.shape:
+            # اگر ابعاد نخواند (مثلاً بعد از چرخش نقشه) ماسک را دور می‌ریزیم
+            self._region_mask = None
+            return
+        self._region_mask = arr
+
+    def set_region_rect(self, x0: int, y0: int, x1: int, y1: int):
+        """ساخت ماسک محدوده از روی یک مستطیل (مختصات شامل مرزها)."""
+        m = np.zeros(self.model.matrix.shape, dtype=bool)
+        h, w = m.shape
+        x0 = max(0, min(w - 1, int(x0)))
+        x1 = max(0, min(w - 1, int(x1)))
+        y0 = max(0, min(h - 1, int(y0)))
+        y1 = max(0, min(h - 1, int(y1)))
+        m[min(y0, y1):max(y0, y1) + 1, min(x0, x1):max(x0, x1) + 1] = True
+        self._region_mask = m
+
+    def clear_region(self):
+        """پاک کردن ماسک محدوده انتخابی."""
+        self._region_mask = None
+
+    def has_region(self) -> bool:
+        return self._region_mask is not None
+
+    # =====================================================================
+    # ماسک رنگ
+    # =====================================================================
+    def color_mask(self):
+        """ماسک گره‌هایی که رنگشان در کارت رنگ تیک خورده است."""
+        checked = self.model.get_checked_color_ids()
+        all_ids = {p["id"] for p in self.model.palette}
+        if checked >= all_ids:
+            return None            # همه تیک دارند = بدون محدودیت
+
+        if not checked:
+            # هیچ رنگی تیک ندارد = هیچ گره‌ای قابل ویرایش نیست
+            return np.zeros(self.model.matrix.shape, dtype=bool)
+
+        # np.isin سریع‌ترین راه برای ساخت ماسک چندرنگی است
+        return np.isin(self.model.matrix, list(checked))
+
+    def checked_color_count(self) -> int:
+        return len(self.model.get_checked_color_ids())
+
+    # =====================================================================
+    # ماسک نهایی
+    # =====================================================================
+    def layer_locked(self) -> bool:
+        """آیا لایه فعال قفل است؟ — فاز ۵"""
+        stack = getattr(self.model, "layers", None)
+        if stack is None:
+            return False
+        return bool(stack.active.locked)
+
+    def active_mask(self):
+        """ماسک نهایی «اجازه نوشتن»؛ None یعنی همه‌جا آزاد است."""
+        # فاز ۵: لایه قفل‌شده اصلاً قابل نوشتن نیست
+        if self.layer_locked():
+            return np.zeros(self.model.matrix.shape, dtype=bool)
+
+        parts = []
+
+        if self.lock_to_checked_colors:
+            cm = self.color_mask()
+            if cm is not None:
+                parts.append(cm)
+
+        if self.lock_to_selection and self._region_mask is not None:
+            parts.append(self._region_mask)
+
+        if not parts:
+            return None
+        if len(parts) == 1:
+            return parts[0]
+
+        result = parts[0]
+        for extra in parts[1:]:
+            result = result & extra
+        return result
+
+    def is_restricted(self) -> bool:
+        """آیا در حال حاضر محدودیتی فعال است؟"""
+        return self.active_mask() is not None
+
+    def allows(self, x: int, y: int) -> bool:
+        """آیا نوشتن روی گره (x, y) مجاز است؟"""
+        m = self.active_mask()
+        if m is None:
+            return True
+        h, w = m.shape
+        if not (0 <= x < w and 0 <= y < h):
+            return False
+        return bool(m[y, x])
+
+    def allowed_knot_count(self) -> int:
+        """تعداد گره‌هایی که هم‌اکنون قابل ویرایش‌اند."""
+        m = self.active_mask()
+        if m is None:
+            return int(self.model.matrix.size)
+        return int(np.count_nonzero(m))
+
+    # =====================================================================
+    # اعمال یک ماتریس جدید با رعایت ماسک
+    # =====================================================================
+    def apply_matrix(self, new_matrix) -> int:
+        """جایگزینی ماتریس نقشه فقط در گره‌های مجاز.
+
+        عملیات سنگین (گرادیان، حذف نقطه‌های پرت، کوانتیزه، فیلترها) نتیجه
+        خودشان را به‌صورت یک ماتریس کامل تحویل می‌دهند؛ این تابع آن ماتریس
+        را فقط جایی می‌نشاند که ماسک اجازه می‌دهد.
+
+        خروجی: تعداد گره‌هایی که واقعاً تغییر کردند.
+        """
+        new_matrix = np.asarray(new_matrix, dtype=self.model.matrix.dtype)
+        if new_matrix.shape != self.model.matrix.shape:
+            raise ValueError(
+                "ابعاد ماتریس جدید با نقشه فعلی یکی نیست: "
+                f"{new_matrix.shape} در برابر {self.model.matrix.shape}"
+            )
+
+        m = self.active_mask()
+        if m is None:
+            changed = int(np.count_nonzero(new_matrix != self.model.matrix))
+            self.model.matrix = new_matrix.copy()
+            return changed
+
+        changed_mask = m & (new_matrix != self.model.matrix)
+        changed = int(np.count_nonzero(changed_mask))
+        self.model.matrix[changed_mask] = new_matrix[changed_mask]
+        return changed
+
+    def preview_affected(self, new_matrix) -> int:
+        """تعداد گره‌هایی که با apply_matrix تغییر می‌کنند — بدون اعمال واقعی."""
+        new_matrix = np.asarray(new_matrix, dtype=self.model.matrix.dtype)
+        if new_matrix.shape != self.model.matrix.shape:
+            return 0
+        diff = (new_matrix != self.model.matrix)
+        m = self.active_mask()
+        if m is not None:
+            diff = diff & m
+        return int(np.count_nonzero(diff))
+
+    # =====================================================================
+    # توضیح وضعیت برای نمایش به کاربر
+    # =====================================================================
+    def describe(self) -> str:
+        """یک جمله فارسی که وضعیت فعلی قفل‌ها را توضیح می‌دهد."""
+        bits = []
+        if self.layer_locked():
+            name = self.model.layers.active.name
+            return f"🔒 لایه «{name}» قفل است — ابتدا قفلش را باز کنید"
+        if self.lock_to_checked_colors:
+            n = self.checked_color_count()
+            total = len(self.model.palette)
+            bits.append(f"فقط {n} رنگ از {total} رنگ")
+        if self.lock_to_selection and self._region_mask is not None:
+            bits.append("فقط داخل محدوده انتخابی")
+
+        if not bits:
+            return "🔓 بدون محدودیت — ویرایش روی کل نقشه"
+
+        allowed = self.allowed_knot_count()
+        total_knots = int(self.model.matrix.size)
+        pct = allowed / max(1, total_knots) * 100.0
+        return (f"🔒 قفل ویرایش: {' و '.join(bits)}  "
+                f"({allowed:,} گره = {pct:.1f}٪ از نقشه)")

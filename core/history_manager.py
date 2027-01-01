@@ -1,0 +1,411 @@
+# -*- coding: utf-8 -*-
+"""
+مدیریت تاریخچه تفاضلی چندلایه (Differential History) — فاز ۵
+===============================================================
+جایگزین تاریخچه قدیمی که هر قدم یک کپی کامل از کل نقشه می‌گرفت.
+
+مشکل روش قدیمی:
+    یک نقشه ۱۰۰۰×۱۵۰۰ گره برابر ۱.۵ مگابایت است. با ۴۰ قدم تاریخچه
+    یعنی ۶۰ مگابایت. حالا با آمدن لایه‌ها اگر ۵ لایه داشته باشید،
+    این عدد ۳۰۰ مگابایت می‌شود و برنامه از حافظه کم می‌آورد.
+
+روش جدید:
+    هر قدم فقط «تفاوت» را ذخیره می‌کند: مختصات گره‌هایی که عوض شدند،
+    رنگ قبلی‌شان و رنگ جدیدشان. اگر با یک قلم ۲۰ گره را رنگ کنید،
+    به‌جای ۱.۵ مگابایت فقط چند ده بایت ذخیره می‌شود.
+
+    برای عملیات‌هایی که ساختار را عوض می‌کنند (تغییر ابعاد بوم، چرخش،
+    افزودن/حذف لایه) تفاضل معنی ندارد؛ آن‌جا خودکار به اسنپ‌شات کامل
+    برمی‌گردیم. یعنی بهترین هر دو روش.
+
+سازگاری:
+    نام همه متدهای عمومی دقیقاً مثل نسخه قبل است
+    (reset / clear / do / undo / redo / jump_to / can_undo / can_redo /
+     current_index / total_steps / display_labels)
+    پس هیچ‌کدام از فایل‌های دیگر برنامه نیاز به تغییر ندارند.
+"""
+import copy
+
+import numpy as np
+
+
+# آستانه: اگر بیش از این نسبت از گره‌ها عوض شده باشد، تفاضل صرف نمی‌کند
+_FULL_SNAPSHOT_RATIO = 0.35
+
+
+class _Step:
+    """یک قدم تاریخچه."""
+
+    __slots__ = ("label", "kind", "payload", "palette", "dims", "active")
+
+    def __init__(self, label, kind, payload, palette, dims, active):
+        self.label = label
+        self.kind = kind            # "diff" یا "full"
+        self.payload = payload
+        self.palette = palette
+        self.dims = dims
+        self.active = active
+
+    def nbytes(self) -> int:
+        if self.kind == "full":
+            total = 0
+            for (_n, m, k, *_r) in self.payload[0]:
+                total += m.nbytes + k.nbytes
+            return total
+        total = 0
+        for d in self.payload:
+            for arr in (d["idx"], d["old_v"], d["new_v"],
+                        d["old_k"], d["new_k"]):
+                if arr is not None:
+                    total += arr.nbytes
+        return total
+
+
+class HistoryManager:
+    """تاریخچه نام‌دار با ذخیره‌سازی تفاضلی."""
+
+    def __init__(self, max_entries: int = 40, max_bytes: int = 220 * 1024 * 1024):
+        self.max_entries = max(5, int(max_entries))
+        self.max_bytes = int(max_bytes)
+        self._base_label = "ایجاد طرح"
+        self._current_label = None   # نام عملیاتی که به وضعیت فعلی رسید
+        self._base_snapshot = None
+        self._base_palette = None
+        self._base_dims = None
+        self.past = []
+        self.future = []
+        self._pending = None        # وضعیت گرفته‌شده قبل از عملیات جاری
+
+    # =================================================================
+    # کمکی‌ها
+    # =================================================================
+    @staticmethod
+    def _stack_of(model):
+        """پشته لایه‌های مدل؛ اگر مدل هنوز لایه ندارد None."""
+        return getattr(model, "layers", None)
+
+    @classmethod
+    def _capture(cls, model):
+        """گرفتن عکس سبک از وضعیت فعلی برای مقایسه بعدی."""
+        stack = cls._stack_of(model)
+        if stack is None:
+            return {
+                "single": (model.matrix.copy(),),
+                "dims": (model.width, model.height),
+            }
+        return {
+            "layers": [(l.matrix.copy(), l.mask.copy()) for l in stack.layers],
+            "dims": (model.width, model.height),
+            "count": len(stack.layers),
+            "active": stack.active_index,
+        }
+
+    @classmethod
+    def _full_payload(cls, model):
+        stack = cls._stack_of(model)
+        if stack is None:
+            return ([("لایه پایه", model.matrix.copy(),
+                      np.ones(model.matrix.shape, dtype=bool),
+                      True, 1.0, False)], 0)
+        return stack.snapshot()
+
+    @classmethod
+    def _restore_full(cls, model, payload):
+        stack = cls._stack_of(model)
+        if stack is None:
+            model.matrix = payload[0][0][1].copy()
+            return
+        stack.restore(payload)
+
+    # =================================================================
+    # عملیات اصلی
+    # =================================================================
+    def reset(self, model, label: str = "ایجاد طرح"):
+        """شروع تاریخچه تازه (طرح جدید، باز کردن پروژه، بازیابی...)."""
+        self._base_label = label or "ایجاد طرح"
+        self._current_label = None
+        self._base_snapshot = self._full_payload(model)
+        self._base_palette = copy.deepcopy(model.palette)
+        self._base_dims = (model.width, model.height)
+        self.past = []
+        self.future = []
+        self._pending = None
+
+    def clear(self, model, label: str = "وضعیت فعلی"):
+        """پاک‌سازی تاریخچه و نگه‌داشتن فقط وضعیت فعلی (آزادسازی حافظه)."""
+        self.reset(model, label)
+
+    # -----------------------------------------------------------------
+    def do(self, model, label: str = "ویرایش"):
+        """ثبت یک قدم جدید — دقیقاً «قبل از اعمال تغییر» صدا زده می‌شود.
+
+        این متد فقط عکس وضعیت قبل را نگه می‌دارد. تفاضل واقعی در اولین
+        فرصت بعدی (صدا زدن مجدد do، undo، یا commit) حساب می‌شود.
+        این کار باعث می‌شود صدها فراخوانی موجود در برنامه بدون هیچ
+        تغییری کار کنند.
+        """
+        self._commit_pending(model)
+        self._pending = {
+            "label": label or "ویرایش",
+            "before": self._capture(model),
+            "palette": copy.deepcopy(model.palette),
+        }
+        self.future.clear()
+
+    def commit(self, model):
+        """نهایی کردن قدم جاری (اختیاری — خودکار هم انجام می‌شود)."""
+        self._commit_pending(model)
+
+    def _commit_pending(self, model):
+        if self._pending is None:
+            return
+        p = self._pending
+        self._pending = None
+        # وضعیت فعلی حاصل همین عملیات است
+        self._current_label = p.get("label")
+        before = p["before"]
+
+        stack = self._stack_of(model)
+        dims_now = (model.width, model.height)
+        structural = (before["dims"] != dims_now)
+
+        if stack is not None:
+            structural = (structural
+                          or before.get("count") != len(stack.layers))
+
+        if structural:
+            step = _Step(p["label"], "full", p.get("full_before")
+                         or self._payload_from_capture(before),
+                         p["palette"], before["dims"],
+                         before.get("active", 0))
+            self._append(step)
+            return
+
+        # ---- محاسبه تفاضل لایه‌به‌لایه ----
+        diffs = []
+        if stack is None:
+            pairs = [(before["single"][0], np.ones(before["single"][0].shape, bool),
+                      model.matrix, np.ones(model.matrix.shape, bool))]
+        else:
+            pairs = []
+            for i, l in enumerate(stack.layers):
+                om, ok = before["layers"][i]
+                pairs.append((om, ok, l.matrix, l.mask))
+
+        changed_total = 0
+        size_total = 0
+        for (om, ok, nm, nk) in pairs:
+            ch = (om != nm) | (ok != nk)
+            n = int(np.count_nonzero(ch))
+            changed_total += n
+            size_total += om.size
+            idx = np.flatnonzero(ch.ravel()).astype(np.int64) if n else \
+                np.empty(0, dtype=np.int64)
+            diffs.append({
+                "idx": idx,
+                "old_v": om.ravel()[idx].copy(),
+                "new_v": nm.ravel()[idx].copy(),
+                "old_k": ok.ravel()[idx].copy(),
+                "new_k": nk.ravel()[idx].copy(),
+            })
+
+        if changed_total == 0 and \
+                before.get("active", 0) == (stack.active_index if stack else 0):
+            # هیچ تغییری رخ نداد و پالت هم دست‌نخورده؟ قدم بی‌فایده است.
+            if p["palette"] == model.palette:
+                return
+
+        # اگر تغییر خیلی گسترده بود، اسنپ‌شات کامل ارزان‌تر تمام می‌شود
+        if size_total and (changed_total / size_total) > _FULL_SNAPSHOT_RATIO:
+            step = _Step(p["label"], "full",
+                         self._payload_from_capture(before),
+                         p["palette"], before["dims"],
+                         before.get("active", 0))
+        else:
+            step = _Step(p["label"], "diff", diffs,
+                         p["palette"], before["dims"],
+                         before.get("active", 0))
+        self._append(step)
+
+    @staticmethod
+    def _payload_from_capture(before):
+        """ساخت اسنپ‌شات کامل از روی عکس گرفته‌شده."""
+        if "single" in before:
+            m = before["single"][0]
+            return ([("لایه پایه", m, np.ones(m.shape, dtype=bool),
+                      True, 1.0, False)], 0)
+        data = [(f"لایه {i + 1}", m, k, True, 1.0, False)
+                for i, (m, k) in enumerate(before["layers"])]
+        return (data, before.get("active", 0))
+
+    def _append(self, step):
+        self.past.append(step)
+        self._enforce_cap()
+
+    # =================================================================
+    def undo(self, model) -> bool:
+        self._commit_pending(model)
+        if not self.past:
+            return False
+        step = self.past.pop()
+        redo_step = self._make_inverse(model, step)
+        self._apply_backward(model, step)
+        self.future.append(redo_step)
+        # بعد از واگرد، وضعیت فعلی همان چیزی است که قدم قبلی ساخته بود
+        self._current_label = self.past[-1].label if self.past else None
+        return True
+
+    def redo(self, model) -> bool:
+        self._commit_pending(model)
+        if not self.future:
+            return False
+        step = self.future.pop()
+        undo_step = self._make_inverse(model, step)
+        self._apply_backward(model, step)
+        self.past.append(undo_step)
+        self._enforce_cap()
+        self._current_label = undo_step.label
+        return True
+
+    def _make_inverse(self, model, step):
+        """ساخت قدم معکوس (برای پر کردن پشته مقابل)."""
+        stack = self._stack_of(model)
+        if step.kind == "full":
+            return _Step(step.label, "full", self._full_payload(model),
+                         copy.deepcopy(model.palette),
+                         (model.width, model.height),
+                         stack.active_index if stack else 0)
+        inv = []
+        for d in step.payload:
+            inv.append({
+                "idx": d["idx"],
+                "old_v": d["new_v"], "new_v": d["old_v"],
+                "old_k": d["new_k"], "new_k": d["old_k"],
+            })
+        return _Step(step.label, "diff", inv,
+                     copy.deepcopy(model.palette),
+                     (model.width, model.height),
+                     stack.active_index if stack else 0)
+
+    def _apply_backward(self, model, step):
+        """اعمال قدم: برگرداندن مدل به وضعیت ذخیره‌شده در step."""
+        stack = self._stack_of(model)
+
+        if step.kind == "full":
+            self._restore_full(model, step.payload)
+            model.width, model.height = step.dims
+            if stack is not None:
+                stack.set_active(step.active)
+                model.matrix = stack.composite()
+        else:
+            if stack is None:
+                d = step.payload[0]
+                flat = model.matrix.ravel()
+                flat[d["idx"]] = d["old_v"]
+            else:
+                for i, d in enumerate(step.payload):
+                    if i >= len(stack.layers):
+                        break
+                    l = stack.layers[i]
+                    if d["idx"].size:
+                        l.matrix.ravel()[d["idx"]] = d["old_v"]
+                        l.mask.ravel()[d["idx"]] = d["old_k"]
+                stack.set_active(step.active)
+                model.matrix = stack.composite()
+
+        model.palette = copy.deepcopy(step.palette)
+        if hasattr(model, "on_layers_changed"):
+            model.on_layers_changed()
+
+    # =================================================================
+    def jump_to(self, model, index: int) -> bool:
+        """پرش مستقیم به قدم شماره index (صفر = وضعیت اولیه)."""
+        self._commit_pending(model)
+        total = len(self.past) + 1 + len(self.future)
+        if index < 0 or index >= total:
+            return False
+        moved = False
+        guard = total + 5
+        while self.current_index > index and guard > 0:
+            if not self.undo(model):
+                break
+            moved = True
+            guard -= 1
+        while self.current_index < index and guard > 0:
+            if not self.redo(model):
+                break
+            moved = True
+            guard -= 1
+        return moved
+
+    # =================================================================
+    # اطلاعات نمایشی
+    # =================================================================
+    @property
+    def current_index(self) -> int:
+        return len(self.past)
+
+    @property
+    def total_steps(self) -> int:
+        return len(self.past) + 1 + len(self.future)
+
+    @property
+    def can_undo(self) -> bool:
+        return len(self.past) > 0 or self._pending is not None
+
+    @property
+    def can_redo(self) -> bool:
+        return len(self.future) > 0
+
+    def display_labels(self) -> list:
+        """برچسب‌های تاریخچه — هر برچسب نام «وضعیتی» است که با کلیک روی
+        آن بازگردانده می‌شود، نه نام عملیاتی که بعد از آن انجام شده.
+
+        توضیح باگ قبلی (بند ۱۱ گزارش مدیر پروژه):
+            هر ورودی در past وضعیت *قبل از* یک عملیات را نگه می‌دارد ولی
+            با نام *همان عملیات* برچسب می‌خورد. نتیجه این بود که کاربر
+            روی «رنگ آبی» کلیک می‌کرد و وضعیت قبل از آبی را می‌گرفت،
+            و ضمناً وضعیت فعلی اصلاً در فهرست نبود.
+
+            حالا برچسب‌ها یک خانه جابه‌جا می‌شوند تا با وضعیت واقعی
+            هم‌خوانی داشته باشند، و «وضعیت فعلی» هم به فهرست اضافه شد.
+        """
+        labels = [self._base_label]
+        # هر قدم past[i] وضعیت قبل از عملیات past[i].label است.
+        # پس وضعیتِ بعد از عملیات i، با نام past[i].label شناخته می‌شود.
+        for e in self.past:
+            labels.append(e.label)
+        # نام عملیات جاری (که هنوز نهایی نشده) یا وضعیت فعلی
+        pend = self._pending["label"] if getattr(self, "_pending", None) else None
+        if pend:
+            labels.append(pend)
+        else:
+            labels.append(self._current_label or "وضعیت فعلی")
+        # قدم‌های ازنو
+        for e in reversed(self.future):
+            labels.append(e.label)
+        return labels
+
+    def memory_usage(self) -> int:
+        """مصرف حافظه تاریخچه بر حسب بایت."""
+        return sum(s.nbytes() for s in self.past) + \
+               sum(s.nbytes() for s in self.future)
+
+    def memory_report(self) -> str:
+        mb = self.memory_usage() / (1024.0 * 1024.0)
+        diffs = sum(1 for s in self.past if s.kind == "diff")
+        fulls = len(self.past) - diffs
+        return (f"{len(self.past)} قدم واگرد + {len(self.future)} قدم ازنو "
+                f"({diffs} تفاضلی، {fulls} کامل) — {mb:.1f} مگابایت")
+
+    # =================================================================
+    def _enforce_cap(self):
+        overflow = (len(self.past) + 1) - self.max_entries
+        if overflow > 0:
+            del self.past[:overflow]
+        # سقف حافظه: قدیمی‌ترین قدم‌ها را دور می‌ریزیم
+        guard = 200
+        while self.memory_usage() > self.max_bytes and len(self.past) > 1 \
+                and guard > 0:
+            del self.past[0]
+            guard -= 1
