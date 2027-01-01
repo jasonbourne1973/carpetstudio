@@ -106,7 +106,6 @@ class PrintSettings:
         self.logo_path = ""
         self.show_footer = True
         self.footer_text = ""
-        self.ad_text = ""                # متن تبلیغاتی کارگاه
         self.show_page_numbers = True
         self.font_size_title = 11
         self.font_size_small = 8
@@ -304,8 +303,6 @@ class PrintLayoutEngine:
 
         if s.footer_text:
             c.drawString(ml, base + 6, s.footer_text)
-        if s.ad_text:
-            c.drawCentredString(g["page_w"] / 2.0, base + 6, s.ad_text)
         if s.show_page_numbers:
             c.drawRightString(g["page_w"] - mr, base + 6,
                               f"{info['page_no']} / {info['total_pages']}")
