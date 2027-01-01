@@ -3,11 +3,9 @@
 """
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QSpinBox,
-    QDoubleSpinBox, QPushButton, QGroupBox, QCheckBox, QComboBox,
-    QTableWidget, QTableWidgetItem, QHeaderView, QFileDialog, QMessageBox,
+    QPushButton, QGroupBox, QCheckBox, QFileDialog, QMessageBox,
     QApplication
 )
-from PySide6.QtGui import QColor, QBrush
 from PySide6.QtCore import Qt
 from core.export_engine import ExportEngine
 
