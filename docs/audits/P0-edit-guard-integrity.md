@@ -121,3 +121,57 @@ Implementation changes in this pass:
 Opacity remains a display-only property; the stored design matrix/composite remains discrete palette IDs. Merge/flatten therefore preserve the design matrix, not a blended RGB preview.
 
 GitHub Actions run **#74** passed on code commit `53ca7d863bb8a08f6ddbe981104471f4ced0645c`: compileall passed, focused unit tests **25/25**, application health checks **24/24**, and end-to-end QA **20/20**.
+
+## 9. Phase 7 — History / Undo / Redo integrity (first pass)
+
+**Status: partial; do not treat Phase 7 as complete.**
+
+### Findings and fixes applied
+
+- display_labels() previously added an extra current-state row when no operation was pending. This made the list longer than total_steps and could expose a row that jump_to() could not reach.
+- current_index and total_steps did not account consistently for a pending operation that had already modified the model but had not yet been committed.
+- A new operation cleared the redo stack in do() before it was known whether the operation changed anything. A no-op attempted after Undo therefore destroyed a valid redo branch.
+- The byte-cap pruning only removed entries from past; it did not account for the redo stack after Undo.
+- Undo could move an inverse entry into future without re-applying the configured memory cap.
+- Dropping old entries did not advance the displayed base label to the oldest still-reachable state.
+
+Changes in this pass:
+
+- History labels now map one-to-one to reachable states; the pending operation is included in the current index and state count.
+- Redo entries are displayed in the order in which they can be replayed.
+- The redo branch is cleared only after a real matrix, layer, dimension, or palette change has been detected.
+- Memory pruning now considers both undo and redo entries, and runs after Undo as well as after commit/Redo.
+- The base label advances when old undo entries are pruned.
+
+### New regression coverage
+
+Added tests/test_history_manager_integrity.py with coverage for:
+
+- History labels and current index across commit, Undo and Redo.
+- Pending-operation display semantics.
+- Active-layer Undo/Redo.
+- Layer metadata (visibility, opacity and lock) snapshots.
+- Add, duplicate, move and remove layer round-trips.
+- Work-area snapshot restoration.
+- Redo-branch invalidation after a real new edit.
+- Preservation of the redo branch after a no-op.
+- No-op history suppression.
+- Entry-cap baseline labels.
+- Memory-cap enforcement after Undo.
+
+### Verification
+
+Latest tested branch head: 73929990135774947532e5b1c788dbda012c795e
+
+- GitHub Actions push run #92: success.
+- GitHub Actions pull-request run #93: success.
+- Python compile: passed.
+- Focused unit tests: 36/36 passed.
+- Application health checks: 24/24 passed.
+- End-to-end QA: 20/20 passed.
+
+### Remaining Phase 7 audit work
+
+This is not a complete proof of HistoryManager memory safety. memory_usage() currently sums committed past and future entries; it does not include the full pre-operation capture retained in _pending, nor the retained base snapshot/palette metadata. Those allocations can therefore make actual history-related memory higher than the reported byte count. The lifetime and necessity of those retained copies, as well as large-project stress behavior and full snapshot-versus-differential transitions, still require a dedicated pass and tests.
+
+The GUI HistoryDock also still requires manual interaction testing on Windows. Offscreen CI is not a substitute for that verification.
