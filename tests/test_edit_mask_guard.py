@@ -93,6 +93,28 @@ class EditMaskGuardIntegrityTests(unittest.TestCase):
         self.assertEqual(int(model.matrix[0, 0]), 3)
         self.assertTrue(np.all(model.matrix[0, 1:] == 0))
 
+    def test_explicit_import_write_still_respects_work_area(self):
+        model = CarpetModel(8, 8)
+        for color in model.palette:
+            color["checked"] = False
+        model.guard.lock_to_checked_colors = True
+        model.guard.set_region_rect(0, 0, 1, 1)
+
+        work_area = np.zeros((8, 8), dtype=bool)
+        work_area[4:6, 4:6] = True
+        model.layers.active.work_area = work_area
+        patch = np.full((2, 2), 1, dtype=np.uint8)
+
+        self.assertEqual(
+            model.guard.write_region(0, 0, patch,
+                                     respect_color=False,
+                                     respect_selection=False), 0)
+        self.assertEqual(
+            model.guard.write_region(4, 4, patch,
+                                     respect_color=False,
+                                     respect_selection=False), 4)
+        self.assertTrue(np.all(model.matrix[4:6, 4:6] == 1))
+
     def test_region_write_obeys_work_area(self):
         model = CarpetModel(8, 8)
         work_area = np.zeros((8, 8), dtype=bool)
