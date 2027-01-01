@@ -278,6 +278,7 @@ class HistoryManager:
         redo_step = self._make_inverse(model, step)
         self._apply_backward(model, step)
         self.future.append(redo_step)
+        self._enforce_cap()
         # بعد از واگرد، وضعیت فعلی همان چیزی است که قدم قبلی ساخته بود
         self._current_label = self.past[-1].label if self.past else None
         return True
