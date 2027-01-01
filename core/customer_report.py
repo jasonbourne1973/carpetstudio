@@ -47,9 +47,7 @@ def build_summary(model, extra: dict = None) -> dict:
         "used_colors": used_colors,
         "threads": threads,
         "customer_name": str(extra.get("customer_name", "")),
-        "order_code": str(extra.get("order_code", "")),
         "designer": str(extra.get("designer", "")),
-        "workshop": str(extra.get("workshop", "")),
         "notes": str(extra.get("notes", "")),
     }
 
@@ -155,12 +153,10 @@ def export_customer_pdf(model, file_path: str, extra: dict = None,
         )
         rows.append(("Thread types / جنس نخ", thread_txt))
 
-    for key in ("customer_name", "order_code", "designer", "workshop"):
+    for key in ("customer_name", "designer"):
         label = {
             "customer_name": "Customer / مشتری",
-            "order_code": "Order code / کد سفارش",
             "designer": "Designer / طراح",
-            "workshop": "Workshop / کارگاه",
         }[key]
         if data[key]:
             rows.append((label, data[key]))
