@@ -48,7 +48,13 @@ class Layer:
         self.visible = bool(visible)
         self.opacity = float(min(1.0, max(0.0, opacity)))
         self.locked = bool(locked)
-        self.work_area = work_area
+        if work_area is None:
+            self.work_area = None
+        else:
+            work_area = np.asarray(work_area, dtype=bool)
+            if work_area.shape != self.matrix.shape:
+                raise ValueError("ابعاد محدوده کاری لایه با ماتریس لایه یکی نیست.")
+            self.work_area = work_area.copy()
 
     # ------------------------------------------------------------------
     @classmethod
@@ -79,6 +85,7 @@ class Layer:
             self.visible,
             self.opacity,
             self.locked,
+            None if self.work_area is None else self.work_area.copy(),
         )
 
     # ------------------------------------------------------------------
@@ -92,6 +99,8 @@ class Layer:
 
         new_m = np.full((nh, nw), fill_id, dtype=np.uint8)
         new_k = np.zeros((nh, nw), dtype=bool)
+        new_work_area = (None if self.work_area is None
+                         else np.zeros((nh, nw), dtype=bool))
 
         # ناحیه مشترک قدیم و جدید
         src_y0 = max(0, -d_top)
@@ -108,27 +117,40 @@ class Layer:
                 self.matrix[src_y0:src_y0 + ch, src_x0:src_x0 + cw]
             new_k[dst_y0:dst_y0 + ch, dst_x0:dst_x0 + cw] = \
                 self.mask[src_y0:src_y0 + ch, src_x0:src_x0 + cw]
+            if new_work_area is not None:
+                new_work_area[dst_y0:dst_y0 + ch, dst_x0:dst_x0 + cw] = self.work_area[src_y0:src_y0 + ch, src_x0:src_x0 + cw]
 
         self.matrix = new_m
         self.mask = new_k
+        self.work_area = new_work_area
 
     def transform(self, kind: str):
         """چرخش و آینه‌کردن لایه (هم‌گام با کل بوم)."""
         if kind == "rot90cw":
             self.matrix = np.rot90(self.matrix, k=-1).copy()
             self.mask = np.rot90(self.mask, k=-1).copy()
+            if self.work_area is not None:
+                self.work_area = np.rot90(self.work_area, k=-1).copy()
         elif kind == "rot90ccw":
             self.matrix = np.rot90(self.matrix, k=1).copy()
             self.mask = np.rot90(self.mask, k=1).copy()
+            if self.work_area is not None:
+                self.work_area = np.rot90(self.work_area, k=1).copy()
         elif kind == "rot180":
             self.matrix = np.rot90(self.matrix, k=2).copy()
             self.mask = np.rot90(self.mask, k=2).copy()
+            if self.work_area is not None:
+                self.work_area = np.rot90(self.work_area, k=2).copy()
         elif kind == "fliph":
             self.matrix = np.fliplr(self.matrix).copy()
             self.mask = np.fliplr(self.mask).copy()
+            if self.work_area is not None:
+                self.work_area = np.fliplr(self.work_area).copy()
         elif kind == "flipv":
             self.matrix = np.flipud(self.matrix).copy()
             self.mask = np.flipud(self.mask).copy()
+            if self.work_area is not None:
+                self.work_area = np.flipud(self.work_area).copy()
         else:
             raise ValueError(f"نوع تبدیل ناشناخته: {kind}")
 
@@ -140,6 +162,7 @@ class Layer:
             "visible": self.visible,
             "opacity": self.opacity,
             "locked": self.locked,
+            "has_work_area": self.work_area is not None,
         }
 
 
@@ -344,12 +367,20 @@ class LayerStack:
         """کپی کامل (برای تاریخچه ساختاری)."""
         return (
             [(l.name, l.matrix.copy(), l.mask.copy(),
-              l.visible, l.opacity, l.locked) for l in self.layers],
+              l.visible, l.opacity, l.locked,
+              None if l.work_area is None else l.work_area.copy())
+             for l in self.layers],
             self.active_index,
         )
 
     def restore(self, snap):
         data, active = snap
-        self.layers = [Layer(n, m.copy(), k.copy(), v, o, lk)
-                       for (n, m, k, v, o, lk) in data]
+        restored = []
+        for item in data:
+            n, m, k, v, o, lk = item[:6]
+            work_area = item[6] if len(item) > 6 else None
+            restored.append(Layer(
+                n, m.copy(), k.copy(), v, o, lk,
+                None if work_area is None else work_area.copy()))
+        self.layers = restored
         self.active_index = max(0, min(active, len(self.layers) - 1))
