@@ -199,3 +199,15 @@ The byte count is an object-graph estimate based on Python object sizes and NumP
 Added a 1200×800-node history regression that exercises a differential edit, a broad edit that crosses the full-snapshot threshold, and another differential edit. It then walks all three operations backward and forward, asserting the complete matrix at every state. This verifies a representative large-map diff → full snapshot → diff transition chain, not just isolated small edits.
 
 This test is included in the latest focused suite; broader randomized stress, peak process-RSS profiling, and GUI testing are still separate remaining checks.
+
+
+### Phase 7 — third pass: randomized history, Jump-to, and reference release
+
+Added deterministic regression coverage for the remaining model-level history behaviors:
+
+- `test_jump_to_every_reachable_state_and_reject_invalid_indices` visits every retained state in forward and reverse order, checks the full matrix and index/label cardinality, and verifies that invalid indices leave the model unchanged.
+- `test_deterministic_random_edit_undo_redo_jump_sequence` runs 220 seeded actions over a 32×24 map. The oracle tracks expected matrix snapshots across edits, Undo, Redo, branch truncation, and random Jump-to operations; every action is checked against the oracle.
+- `test_reset_releases_pending_capture_arrays` uses a weak reference to prove that Reset releases the pending full-capture array.
+- `test_clear_releases_committed_full_snapshot_arrays` uses a weak reference to prove that Clear releases a committed structural snapshot array.
+
+These tests validate Python object-reference release for the arrays owned by the history entries. They do not measure operating-system RSS reclamation, which may be delayed by Python/NumPy allocators. A separate process-RSS profile and Windows desktop/HistoryDock interaction test remain open.
