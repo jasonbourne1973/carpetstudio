@@ -100,3 +100,24 @@ The follow-up scan found and fixed these additional production issues:
 Five regression tests were added in `tests/test_edit_guard_routing_regressions.py` for work-area/selection separation, free-rotation selection cleanup, first edit after duplication, Undo ownership restoration, and partial-mask preservation by `apply_matrix`.
 
 The scan did not find further direct matrix writes in the remaining production UI modules beyond the classified/controlled paths above. This is a source-level audit, not a proof against dynamic aliases or external/native code; runtime and Windows GUI verification remain separate gates.
+
+
+## 8. Multi-layer merge/flatten integrity pass
+
+A focused regression suite was added at `tests/test_layer_merge_flatten_integrity.py` (5 tests). It covers:
+
+- Merge-down precedence, resulting design composite, ownership mask and merged work-area semantics.
+- Full structural Undo/Redo of merge-down, including active layer, matrix, ownership mask, work area, name, opacity and lock metadata.
+- Rejection of merge-down when the two layers have different visibility. A single resulting layer cannot preserve both visibility states without either exposing hidden content or discarding visible content. Validation occurs before history is opened, so a rejected merge leaves no pending Undo entry.
+- Flattening from the visible design composite and deriving the flattened work area from visible source layers only.
+- Full Undo/Redo of flatten, restoring hidden layers and their work areas.
+
+Implementation changes in this pass:
+
+- `LayerStack.merge_down()` now validates the selected index and rejects mismatched visibility before mutating either layer.
+- `CarpetModel.layer_merge_down()` performs the same preflight before creating a history entry, avoiding a stale pending history operation after a rejected merge.
+- `LayerStack.flatten()` now derives the resulting work area from visible layers, matching the visibility semantics of the composite used to produce the flattened matrix.
+
+Opacity remains a display-only property; the stored design matrix/composite remains discrete palette IDs. Merge/flatten therefore preserve the design matrix, not a blended RGB preview.
+
+CI verification for this pass is pending at the time of this documentation update; the result will be recorded after the workflow completes.
