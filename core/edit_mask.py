@@ -300,15 +300,17 @@ class EditMaskGuard:
                 f"{new_matrix.shape} در برابر {self.model.matrix.shape}"
             )
 
-        m = self.active_mask()
-        if m is None:
-            changed = int(np.count_nonzero(new_matrix != self.model.matrix))
-            self.model.matrix = new_matrix.copy()
-            return changed
-
-        changed_mask = m & (new_matrix != self.model.matrix)
+        allowed = self.active_mask()
+        changed_mask = (new_matrix != self.model.matrix)
+        if allowed is not None:
+            changed_mask &= allowed
         changed = int(np.count_nonzero(changed_mask))
-        self.model.matrix[changed_mask] = new_matrix[changed_mask]
+        if changed:
+            # ماتریس فعال را درجا به‌روزرسانی کن؛ setter مدل ماسک مالکیت
+            # لایه را به all-True تبدیل می‌کند و شفافیت لایه را از بین می‌برد.
+            self.model.matrix[changed_mask] = new_matrix[changed_mask]
+            if hasattr(self.model, "sync_active_mask"):
+                self.model.sync_active_mask()
         return changed
 
     def preview_affected(self, new_matrix) -> int:
