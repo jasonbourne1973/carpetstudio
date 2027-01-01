@@ -1120,6 +1120,7 @@ class KnotCanvas(QWidget):
             self.selection_start = (placed[0], placed[1])
             self.selection_end = (placed[2], placed[3])
             self.has_active_selection = True
+            self.sync_guard_region()
             bw = placed[2] - placed[0] + 1
             bh = placed[3] - placed[1] + 1
             self._hint(f"📌 چسبانده شد ({bw}×{bh} گره).")
@@ -1161,6 +1162,7 @@ class KnotCanvas(QWidget):
                 self.selection_start = (int(xs.min()), int(ys.min()))
                 self.selection_end = (int(xs.max()), int(ys.max()))
                 self.selection_mask = destination_mask
+                self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1179,12 +1181,13 @@ class KnotCanvas(QWidget):
         flipped = np.fliplr(buf) if horizontal else np.flipud(buf)
         flipped_mask = np.fliplr(local_mask) if horizontal else np.flipud(local_mask)
         target = self._global_mask_from_local(local_mask, x0, y0)
-        if self.model.guard.preview_write_mask(target, flipped) <= 0:
+        if self.model.guard.preview_write_region(x0, y0, flipped, flipped_mask) <= 0:
             self._hint("🔒 آینه‌سازی در محدوده مجاز تغییری ایجاد نمی‌کند.")
             return
         self.commit_history("آینه محدوده انتخابی")
         self.model.guard.write_region(x0, y0, flipped, flipped_mask)
         self.selection_mask = self._global_mask_from_local(flipped_mask, x0, y0)
+        self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1234,6 +1237,7 @@ class KnotCanvas(QWidget):
             self.selection_start = (int(xs.min()), int(ys.min()))
             self.selection_end = (int(xs.max()), int(ys.max()))
             self.selection_mask = destination_mask
+            self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1307,6 +1311,7 @@ class KnotCanvas(QWidget):
             self.selection_end = (placed_rect[2], placed_rect[3])
             self.selection_mask = destination_mask
             self.has_active_selection = True
+            self.sync_guard_region()
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1668,6 +1673,7 @@ class KnotCanvas(QWidget):
                               min(self.model.height - 1, ty + mh - 1))
         self.selection_mask = None
         self.has_active_selection = True
+        self.sync_guard_region()
 
         self._cache_dirty = True
         self.model_updated.emit()
@@ -1822,6 +1828,8 @@ class KnotCanvas(QWidget):
             self.selection_start = (x0, y0)
             self.selection_end = (x1, y1)
             self.has_active_selection = True
+            self.selection_mask = None
+            self.sync_guard_region()
             self._hint(f"🔲 موتیف {rows}×{cols} تکرار شد.")
         self._cache_dirty = True
         self.model_updated.emit()
