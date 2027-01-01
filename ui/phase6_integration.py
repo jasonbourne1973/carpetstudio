@@ -518,6 +518,7 @@ def open_free_rotate(win):
 
         h, w = model.matrix.shape
         model.height, model.width = int(h), int(w)
+        model.on_layers_changed()
 
         # چرخش ممکن است ابعاد بوم را عوض کند؛ پاک‌سازی انتخاب باید
         # هم وضعیت بصری و هم ماسک انتخاب ذخیره‌شده در EditMaskGuard را پاک کند.
