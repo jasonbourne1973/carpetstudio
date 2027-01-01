@@ -120,7 +120,10 @@ class CarpetModel:
         self._mask_shadow = None if layer.mask.all() else layer.matrix.copy()
 
     def on_layers_changed(self):
-        self._mask_shadow = None
+        # پس از تغییر ساختار/لایه فعال، مبنای مقایسه را از ماتریس فعلی بگیر.
+        # اگر shadow خالی بماند، اولین نقاشی روی لایه نیمه‌شفاف/ماسک‌دار
+        # شناسایی نمی‌شود و گره جدید وارد composite نخواهد شد.
+        self.begin_layer_edit()
 
     @property
     def active_layer(self):
