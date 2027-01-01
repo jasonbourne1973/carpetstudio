@@ -86,6 +86,12 @@ def snapshot(model, label):
 
 
 def main():
+    # Running a script from scripts/ sets sys.path[0] to that directory;
+    # add the repository root so the core package is importable.
+    repository_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repository_root not in sys.path:
+        sys.path.insert(0, repository_root)
+
     # Import after the platform probe so this script remains easy to diagnose.
     from core.carpet_model import CarpetModel
     from core.history_manager import HistoryManager
