@@ -231,10 +231,10 @@ The corrected profile ran successfully in GitHub Actions on the 1200×800 model 
 
 | Stage | History payload | Current RSS |
 |---|---:|---:|
-| Baseline | 0 B | 33.95 MiB |
-| Pending capture retained | 1,924,980 B | 35.87 MiB |
+| Baseline | 0 B | 32.38 MiB |
+| Pending capture retained | 1,924,980 B | 34.21 MiB |
 | Full snapshot committed | 1,924,040 B | 37.34 MiB |
-| After Undo | 1,924,040 B | 35.70 MiB |
+| After Undo | 1,924,040 B | 35.68 MiB |
 | After Clear + GC | 0 B | 35.70 MiB |
 
 Peak RSS observed: **42.78 MiB**.
