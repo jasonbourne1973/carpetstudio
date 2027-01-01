@@ -15,7 +15,7 @@
     ۲) مقایسه چند نقشه و چند کارت رنگ
     ۳) چرخش آزاد با زاویه دلخواه
     ۴) انتخاب رنگ‌های مشابه (ΔE)
-    ۵) گزارش مساحت و مصرف نخ به تفکیک رنگ
+    ۵) گزارش مساحت و توزیع رنگ
     ۶) درج عکس داخل نقشه فعلی روی لایه جدید
     ۷) تغییر نام گزینه «کاهش رنگ» به نام قابل‌فهم
 """
@@ -106,9 +106,9 @@ def _make_actions(win):
         "امکان کاهش تعداد رنگ را می‌دهد")
     win.act_master_palette.triggered.connect(lambda: open_master_palette(win))
 
-    win.act_area_report = QAction("📐 گزارش مساحت و مصرف نخ...", win)
+    win.act_area_report = QAction("📐 گزارش مساحت و آمار رنگ...", win)
     win.act_area_report.setStatusTip(
-        "مساحت، طول نخ و وزن به تفکیک هر رنگ و جنس نخ")
+        "مساحت واقعی، تعداد گره و سهم هر رنگ در نقشه")
     win.act_area_report.triggered.connect(lambda: open_area_report(win))
 
     win.act_compare = QAction("🔍 مقایسه چند نقشه و کارت رنگ...", win)
