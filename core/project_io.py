@@ -16,7 +16,7 @@ from datetime import datetime
 
 import numpy as np
 
-PROJECT_FORMAT_VERSION = 2   # فاز ۵: پشتیبانی از لایه‌ها
+PROJECT_FORMAT_VERSION = 3   # فاز ۵: لایه‌ها + محدوده کاری
 PROJECT_FILE_SUFFIX = "cstudio"
 APP_VERSION = "2.0.0"
 
@@ -117,10 +117,9 @@ def save_project(model, file_path: str, source_path: str = None,
                  is_autosave: bool = False) -> str:
     """ذخیره کامل پروژه در فایل .cstudio. در موفقیت مسیر نهایی را برمی‌گرداند.
 
-    فاز ۵ — نسخه فرمت ۲:
-        علاوه بر matrix.npy (که همان تصویر نهایی ترکیب‌شده است و برای
-        سازگاری و پیش‌نمایش نگه داشته می‌شود)، برای هر لایه دو فایل
-        ذخیره می‌شود:  layer_0.npy (رنگ‌ها) و layer_0_mask.npy (مالکیت).
+    نسخه فرمت ۳:
+        علاوه بر ماتریس ترکیبی، ماتریس و ماسک مالکیت هر لایه و در صورت
+        وجود، ماسک محدوده کاری آن لایه ذخیره می‌شود.
     """
     file_path = ensure_suffix(file_path)
     model.sync_active_mask()
@@ -156,6 +155,9 @@ def save_project(model, file_path: str, source_path: str = None,
                 # ماسک به‌صورت بیت‌بسته ذخیره می‌شود تا حجم ۸ برابر کمتر شود
                 zf.writestr(f"layer_{i}_mask.npy",
                             _npy(np.packbits(layer.mask)))
+                if layer.work_area is not None:
+                    zf.writestr(f"layer_{i}_work_area.npy",
+                                _npy(np.packbits(layer.work_area)))
         os.replace(tmp_path, file_path)
     finally:
         if os.path.isfile(tmp_path):
