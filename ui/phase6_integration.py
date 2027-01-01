@@ -320,10 +320,28 @@ def open_master_palette(win):
             "checked": True,
         })
 
-    # تاریخچه باید *قبل* از تغییر ثبت شود تا واگرد به وضعیت قبلی برگردد
+    # تبدیل پالت یک عملیات سراسری روی شناسه رنگ‌هاست؛ اعمال ناقص آن
+    # در پروژه چندلایه یا زیر قفل‌ها می‌تواند شناسه‌های نامعتبر بسازد.
+    layers = getattr(model, "layers", None)
+    if layers is not None and len(layers) > 1:
+        QMessageBox.warning(
+            win, "تبدیل پالت متوقف شد",
+            "برای جلوگیری از ناسازگاری شناسه رنگ در لایه‌های مختلف، "
+            "ابتدا لایه‌ها را یکی کنید و سپس تبدیل پالت را انجام دهید.")
+        return
+
+    allowed = model.guard.active_mask()
+    if allowed is not None and not bool(np.all(allowed)):
+        QMessageBox.warning(
+            win, "قفل ویرایش فعال است",
+            "تبدیل پالت مرجع کل نقشه را تغییر می‌دهد. ابتدا قفل رنگ، "
+            "قفل محدوده و محدودیت محدوده کاری را بردارید.")
+        return
+
+    # تاریخچه باید *قبل* از تغییر ثبت شود تا واگرد به وضعیت قبلی برگردد.
     win.canvas.commit_history("تبدیل به پالت مرجع")
+    model.guard.apply_matrix(new_matrix)
     model.palette = new_palette
-    model.matrix[:, :] = new_matrix
     win.canvas.update()
     win.color_dock.set_model(model)
     try:
