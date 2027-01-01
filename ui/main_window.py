@@ -1114,7 +1114,7 @@ class MainWindow(QMainWindow):
         if unknown:
             resp = QMessageBox.question(
                 self, "کد رنگ ناشناخته",
-                f"این کدهای رنگ در کارت رنگ فعلی وجود ندارند:\\n{unknown}\\n\\n"
+                f"این کدهای رنگ در کارت رنگ فعلی وجود ندارند:\n{unknown}\n\n"
                 "آیا برای آن‌ها رنگ خاکستری موقت ساخته شود؟",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes
             )
