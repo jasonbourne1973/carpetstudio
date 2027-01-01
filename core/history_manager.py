@@ -111,7 +111,7 @@ class HistoryManager:
         if stack is None:
             return ([("لایه پایه", model.matrix.copy(),
                       np.ones(model.matrix.shape, dtype=bool),
-                      True, 1.0, False)], 0)
+                      True, 1.0, False, None)], 0)
         return stack.snapshot()
 
     @classmethod
@@ -254,9 +254,13 @@ class HistoryManager:
         if "single" in before:
             m = before["single"][0]
             return ([("لایه پایه", m, np.ones(m.shape, dtype=bool),
-                      True, 1.0, False)], 0)
-        data = [(f"لایه {i + 1}", m, k, True, 1.0, False)
-                for i, (m, k) in enumerate(before["layers"])]
+                      True, 1.0, False, None)], 0)
+        data = [
+            (item["meta"][0], item["matrix"], item["mask"],
+             item["meta"][1], item["meta"][2], item["meta"][3],
+             item["work_area"])
+            for item in before["layers"]
+        ]
         return (data, before.get("active", 0))
 
     def _append(self, step):
