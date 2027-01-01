@@ -63,7 +63,7 @@ Selection guard masks are resynchronized after transforms and moves.
 
 The GitHub Actions workflow runs:
 - `python -m compileall -q .`
-- `python -m unittest discover -s tests -v` — 15 focused tests.
+- `python -m unittest discover -s tests -v` — 20 focused tests.
 - the 24-check application health script
 - the 20-step end-to-end QA scenario
 
@@ -84,3 +84,19 @@ Focused tests cover:
 ## 6. Remaining items
 
 The previously identified `replace_color_masked` Undo/Redo issue is addressed by this branch. Manual Windows GUI verification is also still required; Qt offscreen tests do not validate visual layout, DPI or real mouse behavior.
+
+
+## 7. Follow-up whole-repository mutation audit
+
+A follow-up static scan covered all 66 Python files in the working branch. It searched for direct matrix assignments, indexed writes, array mutation helpers and likely matrix aliases. Matches were manually classified as production writes, guarded APIs, layer-stack internals, history/project restoration, temporary result arrays, or tests/QA scripts.
+
+The follow-up scan found and fixed these additional production issues:
+
+- **Layer selection/work-area collision:** `LayersDock.add_layer()` copied a new layer's work-area into `EditMaskGuard._region_mask`. That field represents the user's current selection, not a layer work-area. The call was removed; the work-area remains on the layer and the existing selection remains independent.
+- **Stale selection after free rotation:** full-canvas rotation cleared only the visual `selection_mask`, leaving the guard's selection region and selection state behind. It now calls `canvas.clear_selection()` and refreshes active-layer edit tracking after the transform.
+- **Lost first edit after structural layer changes:** `CarpetModel.on_layers_changed()` previously set the ownership shadow to `None`. On a partially-owned active layer, the first write after duplication, removal, reordering, merge, region extraction, project load or history restore could therefore fail to become part of the layer ownership mask. The method now starts a fresh edit baseline with `begin_layer_edit()`.
+- **Ownership loss in unrestricted matrix operations:** `EditMaskGuard.apply_matrix()` previously used the `CarpetModel.matrix` setter when no restrictions were active. That setter marks the entire active layer as owned, destroying transparency on partially-owned layers. It now updates only changed, permitted cells in place and synchronizes layer ownership.
+
+Five regression tests were added in `tests/test_edit_guard_routing_regressions.py` for work-area/selection separation, free-rotation selection cleanup, first edit after duplication, Undo ownership restoration, and partial-mask preservation by `apply_matrix`.
+
+The scan did not find further direct matrix writes in the remaining production UI modules beyond the classified/controlled paths above. This is a source-level audit, not a proof against dynamic aliases or external/native code; runtime and Windows GUI verification remain separate gates.
