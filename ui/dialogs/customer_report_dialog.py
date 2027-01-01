@@ -61,20 +61,20 @@ class CustomerReportDialog(QDialog):
         self.edit_designer = QLineEdit()
         grid.addWidget(self.edit_designer, 2, 1)
 
-        grid.addWidget(QLabel("توضیحات:"), 2, 0, Qt.AlignTop)
+        grid.addWidget(QLabel("توضیحات:"), 3, 0, Qt.AlignTop)
         self.edit_notes = QTextEdit()
         self.edit_notes.setMaximumHeight(70)
         self.edit_notes.setPlaceholderText(
             "مثال: طرح لچک ترنج تبریز با حاشیه شاه‌عباسی"
         )
-        grid.addWidget(self.edit_notes, 2, 1)
+        grid.addWidget(self.edit_notes, 3, 1)
 
-        grid.addWidget(QLabel("متن پابرگ:"), 3, 0)
+        grid.addWidget(QLabel("متن پابرگ:"), 4, 0)
         self.edit_footer = QLineEdit()
         self.edit_footer.setPlaceholderText(
             "متن دلخواه مرتبط با مشخصات طرح"
         )
-        grid.addWidget(self.edit_footer, 3, 1)
+        grid.addWidget(self.edit_footer, 4, 1)
 
         layout.addWidget(form_box)
 
