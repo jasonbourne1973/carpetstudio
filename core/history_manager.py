@@ -368,11 +368,14 @@ class HistoryManager:
     # =================================================================
     @property
     def current_index(self) -> int:
-        return len(self.past)
+        # A pending operation has already changed the model, even though its
+        # history entry is committed lazily.
+        return len(self.past) + (1 if self._pending is not None else 0)
 
     @property
     def total_steps(self) -> int:
-        return len(self.past) + 1 + len(self.future)
+        return (len(self.past) + 1 + len(self.future)
+                + (1 if self._pending is not None else 0))
 
     @property
     def can_undo(self) -> bool:
@@ -396,19 +399,14 @@ class HistoryManager:
             هم‌خوانی داشته باشند، و «وضعیت فعلی» هم به فهرست اضافه شد.
         """
         labels = [self._base_label]
-        # هر قدم past[i] وضعیت قبل از عملیات past[i].label است.
-        # پس وضعیتِ بعد از عملیات i، با نام past[i].label شناخته می‌شود.
-        for e in self.past:
-            labels.append(e.label)
-        # نام عملیات جاری (که هنوز نهایی نشده) یا وضعیت فعلی
-        pend = self._pending["label"] if getattr(self, "_pending", None) else None
-        if pend:
-            labels.append(pend)
-        else:
-            labels.append(self._current_label or "وضعیت فعلی")
-        # قدم‌های ازنو
-        for e in reversed(self.future):
-            labels.append(e.label)
+        # Each past entry names the state reached after that operation.
+        labels.extend(step.label for step in self.past)
+        # The pending operation has already changed the model but is committed
+        # lazily by the next history operation.
+        if self._pending is not None:
+            labels.append(self._pending["label"])
+        # future is a stack: the next redo is at the end, so display it first.
+        labels.extend(step.label for step in reversed(self.future))
         return labels
 
     def memory_usage(self) -> int:
@@ -427,10 +425,21 @@ class HistoryManager:
     def _enforce_cap(self):
         overflow = (len(self.past) + 1) - self.max_entries
         if overflow > 0:
+            dropped = self.past[:overflow]
             del self.past[:overflow]
-        # سقف حافظه: قدیمی‌ترین قدم‌ها را دور می‌ریزیم
+            if dropped:
+                self._base_label = dropped[-1].label
+
+        # Keep the configured byte cap across both undo and redo stacks.
+        # Oldest past entries advance the reachable baseline; when no past
+        # entry remains, discard the farthest-future redo entries first.
         guard = 200
-        while self.memory_usage() > self.max_bytes and len(self.past) > 1 \
-                and guard > 0:
-            del self.past[0]
+        while self.memory_usage() > self.max_bytes and guard > 0:
+            if self.past:
+                dropped = self.past.pop(0)
+                self._base_label = dropped.label
+            elif self.future:
+                self.future.pop(0)
+            else:
+                break
             guard -= 1
