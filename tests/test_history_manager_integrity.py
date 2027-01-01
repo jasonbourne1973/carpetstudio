@@ -134,5 +134,67 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
         self.assertFalse(model.history.can_redo)
 
 
+    def test_add_duplicate_move_and_remove_layer_round_trip(self):
+        model = CarpetModel(5, 4)
+        model.history.reset(model, "یک لایه")
+        original_names = [layer.name for layer in model.layers]
+
+        model.save_undo_state("افزودن لایه")
+        model.layers.add_layer("Overlay")
+        model.on_layers_changed()
+        model.history.commit(model)
+        self.assertEqual(len(model.layers), 2)
+        self.assertTrue(model.undo())
+        self.assertEqual([layer.name for layer in model.layers], original_names)
+        self.assertTrue(model.redo())
+        self.assertEqual([layer.name for layer in model.layers], ["لایه پایه", "Overlay"])
+
+        model.save_undo_state("تکثیر لایه")
+        model.layers.duplicate_layer(1)
+        model.on_layers_changed()
+        model.history.commit(model)
+        self.assertEqual(len(model.layers), 3)
+        self.assertTrue(model.undo())
+        self.assertEqual(len(model.layers), 2)
+        self.assertTrue(model.redo())
+        self.assertEqual(len(model.layers), 3)
+
+        before_move = [layer.name for layer in model.layers]
+        model.save_undo_state("جابجایی لایه")
+        model.layers.move_layer(0, 1)
+        model.on_layers_changed()
+        model.history.commit(model)
+        self.assertEqual([layer.name for layer in model.layers], before_move[1:] + before_move[:1])
+        self.assertTrue(model.undo())
+        self.assertEqual([layer.name for layer in model.layers], before_move)
+        self.assertTrue(model.redo())
+        self.assertEqual([layer.name for layer in model.layers], before_move[1:] + before_move[:1])
+
+        model.save_undo_state("حذف لایه")
+        model.layers.remove_layer(1)
+        model.on_layers_changed()
+        model.history.commit(model)
+        self.assertEqual(len(model.layers), 2)
+        self.assertTrue(model.undo())
+        self.assertEqual(len(model.layers), 3)
+        self.assertTrue(model.redo())
+        self.assertEqual(len(model.layers), 2)
+
+    def test_work_area_change_is_restored_with_structural_history(self):
+        model = CarpetModel(6, 5)
+        model.history.reset(model, "بدون محدوده")
+        model.save_undo_state("تعریف محدوده کاری")
+        area = np.zeros((5, 6), dtype=bool)
+        area[1:4, 2:5] = True
+        model.layers.active.work_area = area.copy()
+        model.history.commit(model)
+
+        np.testing.assert_array_equal(model.layers.active.work_area, area)
+        self.assertTrue(model.undo())
+        self.assertIsNone(model.layers.active.work_area)
+        self.assertTrue(model.redo())
+        np.testing.assert_array_equal(model.layers.active.work_area, area)
+
+
 if __name__ == "__main__":
     unittest.main()
