@@ -211,6 +211,46 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
         self.assertTrue(model.redo())
         np.testing.assert_array_equal(model.layers.active.work_area, area)
 
+    def test_memory_usage_includes_pending_full_capture_and_palette(self):
+        model = CarpetModel(80, 60)
+        model.history = HistoryManager(max_entries=5, max_bytes=10_000_000)
+        model.history.reset(model, "شروع")
+        baseline = model.history.memory_usage()
+
+        model.save_undo_state("عملیات در انتظار")
+        pending_usage = model.history.memory_usage()
+
+        self.assertGreater(pending_usage, baseline)
+        self.assertGreater(pending_usage, model.matrix.nbytes)
+        self.assertIn("عملیات در انتظار", model.history.display_labels())
+        self.assertIn("در انتظار ثبت", model.history.memory_report())
+
+        model.history.commit(model)
+        committed_usage = model.history.memory_usage()
+        self.assertGreater(committed_usage, 0)
+        self.assertEqual(committed_usage, pending_usage)
+
+    def test_pending_snapshot_over_budget_is_reported_without_losing_undo(self):
+        model = CarpetModel(40, 30)
+        model.history = HistoryManager(max_entries=5, max_bytes=1)
+        model.history.reset(model, "شروع")
+        model.save_undo_state("ویرایش بزرگ")
+        model.matrix[0, 0] = 4
+
+        self.assertGreater(model.history.memory_usage(), model.history.max_bytes)
+        self.assertIn("بالاتر از سقف", model.history.memory_report())
+        model.history.commit(model)
+        self.assertTrue(model.history.can_undo)
+        self.assertTrue(model.undo())
+        self.assertEqual(int(model.matrix[0, 0]), 0)
+
+    def test_reset_releases_unused_base_snapshot_copies(self):
+        model = CarpetModel(20, 15)
+        model.history.reset(model, "شروع")
+        self.assertFalse(hasattr(model.history, "_base_snapshot"))
+        self.assertFalse(hasattr(model.history, "_base_palette"))
+        self.assertFalse(hasattr(model.history, "_base_dims"))
+
 
 if __name__ == "__main__":
     unittest.main()
