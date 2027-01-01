@@ -519,7 +519,9 @@ def open_free_rotate(win):
         h, w = model.matrix.shape
         model.height, model.width = int(h), int(w)
 
-        win.canvas.selection_mask = None
+        # چرخش ممکن است ابعاد بوم را عوض کند؛ پاک‌سازی انتخاب باید
+        # هم وضعیت بصری و هم ماسک انتخاب ذخیره‌شده در EditMaskGuard را پاک کند.
+        win.canvas.clear_selection()
         win.canvas.invalidate_cache()
         win.canvas.update()
         if hasattr(win, "refresh_layers_dock"):
