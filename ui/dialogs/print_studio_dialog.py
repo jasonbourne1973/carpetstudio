@@ -381,7 +381,7 @@ class PrintStudioDialog(QDialog):
 
         self.chk_pageno = QCheckBox("شماره صفحه")
         self.chk_pageno.setChecked(True); self.chk_pageno.toggled.connect(self.touch)
-        fg.addWidget(self.chk_pageno, 3, 0, 1, 2)
+        fg.addWidget(self.chk_pageno, 2, 0, 1, 2)
         v.addWidget(fbox)
 
         self.chk_remember = QCheckBox("این تنظیمات را برای دفعه بعد به خاطر بسپار")
