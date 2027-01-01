@@ -28,6 +28,18 @@ class ColorReplaceHistoryTests(unittest.TestCase):
         self.assertTrue(np.all(model.matrix[:2, :2] == 2))
         self.assertTrue(np.all(model.matrix[2:, :] == 1))
 
+    def test_selection_only_replace_forces_region_even_when_global_lock_is_off(self):
+        model = CarpetModel(6, 6)
+        model.matrix[:, :] = 1
+        model.guard.lock_to_selection = False
+        model.guard.set_region_rect(1, 1, 2, 2)
+
+        changed = model.replace_color_masked(1, 2, selection_only=True)
+        self.assertEqual(changed, 4)
+        self.assertTrue(np.all(model.matrix[1:3, 1:3] == 2))
+        self.assertTrue(np.all(model.matrix[:1, :] == 1))
+        self.assertTrue(np.all(model.matrix[3:, :] == 1))
+
     def test_global_replace_does_not_delete_color_still_used_on_another_layer(self):
         model = CarpetModel(5, 5)
         model.matrix[:, :] = 1
