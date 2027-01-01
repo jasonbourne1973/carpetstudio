@@ -1,4 +1,7 @@
+import gc
+import random
 import unittest
+import weakref
 
 import numpy as np
 
@@ -296,6 +299,93 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
         np.testing.assert_array_equal(model.matrix, after_second)
         self.assertTrue(model.redo())
         np.testing.assert_array_equal(model.matrix, final_state)
+
+    def test_jump_to_every_reachable_state_and_reject_invalid_indices(self):
+        model = CarpetModel(12, 8)
+        model.history = HistoryManager(max_entries=40)
+        model.history.reset(model, "شروع")
+        states = [model.matrix.copy()]
+
+        for i in range(1, 16):
+            self._edit(model, "مرحله %02d" % i, i % 12, (i % 5) + 1)
+            states.append(model.matrix.copy())
+
+        for target in list(range(len(states))) + list(reversed(range(len(states)))):
+            model.history.jump_to(model, target)
+            self.assertEqual(model.history.current_index, target)
+            np.testing.assert_array_equal(model.matrix, states[target])
+            self.assertEqual(len(model.history.display_labels()),
+                             model.history.total_steps)
+
+        before = model.matrix.copy()
+        current = model.history.current_index
+        self.assertFalse(model.history.jump_to(model, -1))
+        self.assertFalse(model.history.jump_to(model, len(states)))
+        self.assertEqual(model.history.current_index, current)
+        np.testing.assert_array_equal(model.matrix, before)
+
+    def test_deterministic_random_edit_undo_redo_jump_sequence(self):
+        rng = random.Random(73021)
+        model = CarpetModel(32, 24)
+        model.history = HistoryManager(max_entries=220)
+        model.history.reset(model, "شروع")
+        states = [model.matrix.copy()]
+        cursor = 0
+
+        for step in range(220):
+            action = rng.random()
+            if action < 0.56:
+                y = rng.randrange(model.height)
+                x = rng.randrange(model.width)
+                old = int(model.matrix[y, x])
+                color = (old + rng.randrange(1, 6)) % 6
+                self._edit(model, "ویرایش تصادفی %d" % step, x, color)
+                if not np.array_equal(model.matrix, states[cursor]):
+                    states = states[:cursor + 1]
+                    states.append(model.matrix.copy())
+                    cursor += 1
+            elif action < 0.76 and cursor > 0:
+                self.assertTrue(model.undo())
+                cursor -= 1
+            elif action < 0.91 and cursor < len(states) - 1:
+                self.assertTrue(model.redo())
+                cursor += 1
+            else:
+                target = rng.randrange(len(states))
+                model.history.jump_to(model, target)
+                cursor = target
+
+            self.assertEqual(model.history.current_index, cursor)
+            np.testing.assert_array_equal(model.matrix, states[cursor])
+            self.assertEqual(len(model.history.display_labels()),
+                             model.history.total_steps)
+
+    def test_reset_releases_pending_capture_arrays(self):
+        model = CarpetModel(48, 36)
+        model.history.reset(model, "شروع")
+        model.save_undo_state("pending")
+        retained = weakref.ref(
+            model.history._pending["before"]["layers"][0]["matrix"]
+        )
+        self.assertIsNotNone(retained())
+        model.history.reset(model, "بازنشانی")
+        gc.collect()
+        self.assertIsNone(retained())
+        self.assertEqual(model.history.memory_usage(), 0)
+
+    def test_clear_releases_committed_full_snapshot_arrays(self):
+        model = CarpetModel(24, 18)
+        model.history.reset(model, "شروع")
+        model.save_undo_state("افزودن لایه")
+        model.layers.add_layer("لایه دوم")
+        model.on_layers_changed()
+        model.history.commit(model)
+        retained = weakref.ref(model.history.past[-1].payload[0][0][1])
+        self.assertIsNotNone(retained())
+        model.history.clear(model, "وضعیت فعلی")
+        gc.collect()
+        self.assertIsNone(retained())
+        self.assertEqual(model.history.memory_usage(), 0)
 
 
 if __name__ == "__main__":
