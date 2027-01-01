@@ -61,9 +61,10 @@ class EditGuardRoutingRegressionTests(unittest.TestCase):
 
         status = SimpleNamespace(showMessage=lambda *_args, **_kwargs: None)
         window = SimpleNamespace(canvas=canvas, statusBar=lambda: status)
-        with patch.object(phase6, "FreeRotateDialog", AcceptedRotateDialog), \\
-             patch.object(phase6.QMessageBox, "question", return_value=QMessageBox.Yes):
-            phase6.open_free_rotate(window)
+        with patch.object(phase6, "FreeRotateDialog", AcceptedRotateDialog):
+            with patch.object(phase6.QMessageBox, "question",
+                              return_value=QMessageBox.Yes):
+                phase6.open_free_rotate(window)
 
         self.assertFalse(canvas.has_active_selection)
         self.assertIsNone(canvas.selection_mask)
