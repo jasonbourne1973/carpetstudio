@@ -236,12 +236,9 @@ class LayersDock(QDockWidget):
             area = None
 
         if area is not None:
-            # ناحیه مجاز روی خود لایه ذخیره می‌شود
+            # محدوده کاری متعلق به همین لایه است؛ آن را با ماسک انتخاب
+            # کاربر یکی نکن، چون انتخاب باید مستقل از Work Area باقی بماند.
             layer.work_area = area
-            try:
-                self.model.guard.set_region_mask(area)
-            except Exception:
-                pass
             self.refresh()
             self.layers_changed.emit()
 
