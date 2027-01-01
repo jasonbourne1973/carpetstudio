@@ -154,7 +154,7 @@ class MainWindow(QMainWindow):
         self.act_new.triggered.connect(self.open_new_project_dialog)
 
         self.act_open_image = QAction("🖼 ورود تصویر راهنما...", self)
-        self.act_open_image.setStatusTip("بارگذاری تصویر راهنما در پنل سمت راست جهت شبیه‌سازی و استمپ")
+        self.act_open_image.setStatusTip("نمایش تصویر راهنما در پنل سمت راست و استفاده در ابزار استمپ")
         self.act_open_image.triggered.connect(self.open_image_file_dialog)
 
         self.act_perspective = QAction("📐 برش و اصلاح پرسپکتیو عکس فرش...", self)
