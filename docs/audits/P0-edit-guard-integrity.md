@@ -1,0 +1,83 @@
+# P0 Remediation — Edit Guard and Layer Work-Area Integrity
+
+**Base:** `chore/p0-03-scope-cleanup`  
+**Working branch:** `fix/p0-edit-guard-integrity`  
+**Status:** Implementation and automated regression checks passed.
+
+## 1. Central edit guard
+
+`EditMaskGuard.active_mask()` now combines:
+- active-layer lock,
+- per-layer work-area mask,
+- checked-color restriction,
+- active selection restriction.
+
+Malformed work-area or selection mask dimensions fail closed instead of accidentally making the whole canvas editable.
+
+New guarded APIs:
+- `allows_mask`
+- `preview_write_mask`
+- `write_masked`
+- `preview_write_region`
+- `write_region`
+
+Trusted import operations can explicitly ignore color/selection locks when creating a new layer, but the write API still enforces layer lock and work-area restrictions.
+
+## 2. Canvas write paths
+
+Direct matrix writes in `ui/canvas.py` were replaced with guarded writes. This covers:
+- cut and delete selection,
+- move, rotate, flip and resize selection,
+- text baking,
+- paste and motif insertion,
+- motif borders and repeated motifs,
+- frame borders,
+- selection fill,
+- grouped operations using `operation_mask`.
+
+Move/rotate/resize operations now validate both source and destination masks before changing the map. If either side falls outside the allowed region, the operation is rejected instead of partially bypassing the guard.
+
+Selection guard masks are resynchronized after transforms and moves.
+
+## 3. Phase-six integration
+
+- Master-palette remapping now refuses to run when edit restrictions are active or when a multi-layer project would be partially remapped.
+- Image-to-layer insertion uses the guarded region-write API. It explicitly ignores color/selection locks for the newly created layer, but still honors layer/work-area constraints.
+- The composite preview is no longer assigned back into the active layer during image insertion or full-canvas rotation; this avoids flattening layer content into the active layer.
+- Whole-canvas rotation carries each layer's work-area mask along with its matrix and ownership mask.
+
+## 4. Work-area persistence and history
+
+- `Layer.clone()`, resize and geometric transforms preserve the work-area mask.
+- Layer merge/flatten and region extraction preserve work-area semantics.
+- `LayerStack.snapshot/restore` includes work-area data.
+- `HistoryManager` treats work-area and layer metadata changes as structural snapshots, so Undo/Redo restores them.
+- Undo/Redo no longer assigns the composite image back into the active layer.
+- Project format is now version 3. Work-area masks are saved as packed `layer_N_work_area.npy` arrays.
+- Version 2 projects remain loadable with `work_area=None`.
+- Missing layer data, missing required work-area data, invalid packed-mask sizes and matrix/layer composite mismatches now raise explicit errors instead of silently opening a blank or inconsistent project.
+
+## 5. Automated verification
+
+The GitHub Actions workflow runs:
+- `python -m compileall -q .`
+- `python -m unittest discover -s tests -v`
+- the 24-check application health script
+- the 20-step end-to-end QA scenario
+
+Focused tests cover:
+- color lock + selection + work-area interaction,
+- locked-layer rejection,
+- guarded region writes,
+- explicit import writes still honoring work areas,
+- blocked transforms outside allowed regions,
+- guarded fill and frame border,
+- clone/resize/transform preservation,
+- work-area and metadata Undo/Redo,
+- project v3 round-trip,
+- project v2 compatibility,
+- rejection of missing layer payloads.
+
+## 6. Remaining items
+
+This remediation does **not** yet fix the separate `replace_color_masked` Undo/Redo issue. That remains the next targeted correction. Manual Windows GUI verification is also still required; Qt offscreen tests do not validate visual layout, DPI or real mouse behavior.
