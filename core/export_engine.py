@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-موتور جامع خروجی‌ها و محاسبات نساجی فرش (Export Engine & Textile Calculations)
-تولید نقشه شطرنجی برداری، نقشه کدبندی عددی، کدبندی معکوس، گزارش وزن نخ و خروجی اکسل
+موتور خروجی نقشه فرش
+تولید PDF شطرنجی، PDF کدبندی، ورود کدبندی معکوس، PNG و گزارش آمار گره و رنگ
 """
 import os
 import re
@@ -9,51 +9,11 @@ import numpy as np
 import cv2
 from reportlab.lib.pagesizes import A4, portrait
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.pdfgen import canvas
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-
-# ---------------------------------------------------------------------------
-# جدول طول نخ مصرفی هر گره به تفکیک جنس نخ (میلی‌متر)
-# خواسته مدیر پروژه: طول گره مستقل برای هر جنس نخ (به‌جای یک مقدار سراسری)
-# ---------------------------------------------------------------------------
-THREAD_KNOT_LENGTH_MM = {
-    "معمولی":    40.0,
-    "پشم":       40.0,
-    "کرک":       38.0,
-    "ابریشم":    32.0,
-    "گل‌ابریشم": 33.0,
-    "مرینوس":    41.0,
-    "اکرولیک":   39.0,
-}
-DEFAULT_KNOT_LENGTH_MM = 40.0
-
-# نمره متریک نخ به تفکیک جنس (متر بر گرم)
-THREAD_YARN_COUNT = {
-    "معمولی":    20.0,
-    "پشم":       20.0,
-    "کرک":       24.0,
-    "ابریشم":    45.0,
-    "گل‌ابریشم": 40.0,
-    "مرینوس":    22.0,
-    "اکرولیک":   21.0,
-}
-DEFAULT_YARN_COUNT = 20.0
-
-
-def get_knot_length_for_thread(thread: str, fallback: float = DEFAULT_KNOT_LENGTH_MM) -> float:
-    """طول نخ هر گره بر اساس جنس نخ؛ اگر جنس ناشناخته بود مقدار پیش‌فرض."""
-    return THREAD_KNOT_LENGTH_MM.get(str(thread).strip(), fallback)
-
-
-def get_yarn_count_for_thread(thread: str, fallback: float = DEFAULT_YARN_COUNT) -> float:
-    """نمره متریک نخ بر اساس جنس نخ."""
-    return THREAD_YARN_COUNT.get(str(thread).strip(), fallback)
-
 
 _PERSIAN_FONT_READY = None
 
