@@ -160,15 +160,17 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
         self.assertEqual(len(model.layers), 3)
 
         before_move = [layer.name for layer in model.layers]
+        expected_move = before_move.copy()
+        expected_move[0], expected_move[1] = expected_move[1], expected_move[0]
         model.save_undo_state("جابجایی لایه")
         model.layers.move_layer(0, 1)
         model.on_layers_changed()
         model.history.commit(model)
-        self.assertEqual([layer.name for layer in model.layers], before_move[1:] + before_move[:1])
+        self.assertEqual([layer.name for layer in model.layers], expected_move)
         self.assertTrue(model.undo())
         self.assertEqual([layer.name for layer in model.layers], before_move)
         self.assertTrue(model.redo())
-        self.assertEqual([layer.name for layer in model.layers], before_move[1:] + before_move[:1])
+        self.assertEqual([layer.name for layer in model.layers], expected_move)
 
         model.save_undo_state("حذف لایه")
         model.layers.remove_layer(1)
