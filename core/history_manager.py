@@ -94,7 +94,12 @@ class HistoryManager:
                 "dims": (model.width, model.height),
             }
         return {
-            "layers": [(l.matrix.copy(), l.mask.copy()) for l in stack.layers],
+            "layers": [{
+                "matrix": l.matrix.copy(),
+                "mask": l.mask.copy(),
+                "work_area": None if l.work_area is None else l.work_area.copy(),
+                "meta": (l.name, l.visible, l.opacity, l.locked),
+            } for l in stack.layers],
             "dims": (model.width, model.height),
             "count": len(stack.layers),
             "active": stack.active_index,
