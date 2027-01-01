@@ -390,5 +390,64 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
         self.assertEqual(model.history.memory_usage(), 0)
 
 
+    def test_all_layer_metadata_fields_round_trip_through_history(self):
+        model = CarpetModel(7, 5)
+        model.layers.add_layer("Overlay")
+        model.history.reset(model, "وضعیت اولیه")
+        layer = model.layers.active
+        initial = (layer.name, layer.visible, layer.opacity, layer.locked,
+                   layer.work_area)
+
+        area = np.zeros((5, 7), dtype=bool)
+        area[1:4, 2:6] = True
+        model.save_undo_state("تغییر کامل مشخصات لایه")
+        layer.name = "Overlay Renamed"
+        layer.visible = False
+        layer.opacity = 0.35
+        layer.locked = True
+        layer.work_area = area.copy()
+        model.history.commit(model)
+
+        self.assertEqual(layer.name, "Overlay Renamed")
+        self.assertFalse(layer.visible)
+        self.assertEqual(layer.opacity, 0.35)
+        self.assertTrue(layer.locked)
+        np.testing.assert_array_equal(layer.work_area, area)
+
+        self.assertTrue(model.undo())
+        restored = model.layers.active
+        self.assertEqual(
+            (restored.name, restored.visible, restored.opacity, restored.locked),
+            initial[:4],
+        )
+        self.assertIsNone(restored.work_area)
+
+        self.assertTrue(model.redo())
+        restored = model.layers.active
+        self.assertEqual(restored.name, "Overlay Renamed")
+        self.assertFalse(restored.visible)
+        self.assertEqual(restored.opacity, 0.35)
+        self.assertTrue(restored.locked)
+        np.testing.assert_array_equal(restored.work_area, area)
+
+    def test_layer_metadata_noop_does_not_destroy_redo_branch(self):
+        model = CarpetModel(5, 4)
+        model.layers.add_layer("Overlay")
+        model.history.reset(model, "شروع")
+        model.save_undo_state("تغییر نام")
+        model.layers.active.name = "Renamed"
+        model.history.commit(model)
+        self.assertTrue(model.undo())
+        self.assertTrue(model.history.can_redo)
+
+        model.save_undo_state("تغییر بدون اثر")
+        model.layers.active.name = "لایه پایه"
+        model.layers.active.name = "Overlay"
+        model.history.commit(model)
+        self.assertTrue(model.history.can_redo)
+        self.assertTrue(model.redo())
+        self.assertEqual(model.layers.active.name, "Renamed")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -243,3 +243,14 @@ The retained history payload returns to zero after Clear, while process RSS does
 
 
 The final branch-head CI profile was repeated on commit `33a83348c19ba482a0ecfc93df9fd88fd0909c98` in run #131 (push) and run #130 (pull request): both passed. The latest run measured 32.36 MiB baseline RSS, 34.19 MiB pending, 37.34 MiB committed, 35.68 MiB after Undo/Clear, and 42.73 MiB peak.
+
+
+### Phase 7 — Windows acceptance and layer metadata history closure
+
+The project owner manually exercised Undo/Redo in the Windows desktop application and confirmed that the 40-step history capacity operated correctly. This is recorded as a user-performed Windows GUI check; it is not represented as an automated CI result.
+
+A follow-up source audit found that the Layers Dock directly changed layer visibility, opacity, name, lock state and active-layer selection without opening a history operation. These UI mutation paths have now been routed through a shared history transaction helper. Opacity dragging is grouped into one history step from slider press to release; keyboard/wheel single-value changes are committed individually. Creating a layer with a custom or selection-derived work area is now committed as one operation so Undo removes the layer and its work-area assignment together.
+
+Regression coverage now explicitly round-trips all layer metadata fields (name, visibility, opacity, lock and work area), and checks that a no-op metadata transaction preserves the redo branch.
+
+The Windows 40-step check covers the general desktop Undo/Redo capacity. It does not independently prove every Layers Dock control; those controls are covered by source-level routing and model-level regression tests. A final manual smoke check of layer metadata controls remains recommended if the application is rebuilt from this branch.
