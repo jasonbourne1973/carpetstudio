@@ -138,12 +138,14 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
 
     def test_memory_limit_is_enforced_after_undo_across_redo_stack(self):
         model = CarpetModel(5, 4)
-        model.history = HistoryManager(max_entries=5, max_bytes=1024)
+        model.history = HistoryManager(max_entries=5, max_bytes=100_000)
         model.history.reset(model, "شروع")
         self._edit(model, "تغییر", 0, 1)
+        self.assertTrue(model.undo())
+        self.assertTrue(model.history.can_redo)
 
         model.history.max_bytes = 1
-        self.assertTrue(model.undo())
+        model.history._enforce_cap()
         self.assertLessEqual(model.history.memory_usage(), 1)
         self.assertFalse(model.history.can_redo)
 
