@@ -1634,8 +1634,6 @@ class KnotCanvas(QWidget):
         x1, y1 = min(w - 1, tx + bw - 1), min(h - 1, ty + bh - 1)
         if x1 < x0 or y1 < y0:
             return None
-        sub = buf[y0 - ty:y1 - ty + 1, x0 - tx:x1 - tx + 1]
-        msub = mask[y0 - ty:y1 - ty + 1, x0 - tx:x1 - tx + 1]
         written = self.model.guard.write_region(tx, ty, buf, mask)
         return (x0, y0, x1, y1) if written else None
 
@@ -1678,13 +1676,9 @@ class KnotCanvas(QWidget):
 
     def operation_mask(self, respect_color_mask: bool = True,
                        respect_selection: bool = True) -> np.ndarray:
-        """ماسک بولین گره‌هایی که عملیات باید روی آن‌ها اعمال شود.
-
-        ترکیب «محدوده انتخابی» و «رنگ‌های تیک‌خورده کارت رنگ».
-        پایه سیستم «عملیات فقط روی رنگ‌های انتخاب‌شده».
-        """
-        H, W = self.model.height, self.model.width
-        mask = np.ones((H, W), dtype=bool)
+        """ماسک عملیات گروهی با رعایت انتخاب، رنگ، قفل لایه و work area."""
+        mask = np.ones(self.model.matrix.shape, dtype=bool)
+        guard = self.model.guard
 
         if respect_selection and self.has_active_selection:
             if self.selection_mask is not None:
@@ -1692,20 +1686,18 @@ class KnotCanvas(QWidget):
             else:
                 r = self.selection_rect()
                 if r is not None:
-                    sel = np.zeros((H, W), dtype=bool)
-                    # فاز ۲: رفع باگ — selection_rect یک تاپل (x0,y0,x1,y1)
-                    # است نه QRect؛ نسخه قبلی r.top() صدا می‌زد و برنامه
-                    # هنگام گرادیان روی محدوده کرش می‌کرد.
-                    sel[r[1]:r[3] + 1, r[0]:r[2] + 1] = True
-                    mask &= sel
+                    mask &= self._rect_mask(r)
 
-        if respect_color_mask:
-            checked = self.model.get_checked_color_ids()
-            all_ids = {p["id"] for p in self.model.palette}
-            # اگر همه رنگ‌ها تیک دارند، محدودیتی اعمال نمی‌شود
-            if checked and checked != all_ids:
-                mask &= np.isin(self.model.matrix, list(checked))
+        if respect_color_mask and guard.lock_to_checked_colors:
+            color_mask = guard.color_mask()
+            if color_mask is not None:
+                mask &= color_mask
 
+        base_mask = guard.active_mask(
+            respect_color=False, respect_selection=False,
+            respect_work_area=True)
+        if base_mask is not None:
+            mask &= base_mask
         return mask
 
     def motif_border(self, name: str, gap: int = 2, margin: int = 0,
@@ -1849,7 +1841,6 @@ class KnotCanvas(QWidget):
         thickness = max(1, thickness)
         if not (top or bottom or left or right):
             return
-        self.commit_history("قاب حاشیه")
         W, H = self.model.width, self.model.height
         cid = self.active_color_id
         # فاز ۲: قاب حاشیه هم قفل رنگ را رعایت می‌کند
@@ -1866,6 +1857,7 @@ class KnotCanvas(QWidget):
         if self.model.guard.preview_write_mask(band, cid) == 0:
             self._hint("🔒 در محدوده قاب، گره مجاز برای تغییر وجود ندارد.")
             return
+        self.commit_history("قاب حاشیه")
         self.model.guard.write_masked(band, cid)
         self._cache_dirty = True
         self.model_updated.emit()
