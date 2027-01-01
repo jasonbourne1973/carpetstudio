@@ -195,6 +195,8 @@ def load_project(file_path: str):
                 raise ValueError("ساختار لایه‌های ذخیره‌شده نامعتبر است.")
             raw_layers = []
             for i, meta in enumerate(metas):
+                if not isinstance(meta, dict):
+                    raise ValueError(f"مشخصات لایه {i + 1} نامعتبر است.")
                 fn, fm = f"layer_{i}.npy", f"layer_{i}_mask.npy"
                 if fn not in names or fm not in names:
                     raise ValueError(
@@ -222,6 +224,9 @@ def load_project(file_path: str):
         )
     if fmt < 1:
         raise ValueError("نسخه فرمت فایل پشتیبانی نمی‌شود.")
+    if fmt >= 2 and not data.get("layers"):
+        raise ValueError(
+            "اطلاعات لایه‌های پروژه وجود ندارد؛ بارگذاری ماتریس خالی یا ناقص مجاز نیست.")
 
     width = int(data["width"])
     height = int(data["height"])
