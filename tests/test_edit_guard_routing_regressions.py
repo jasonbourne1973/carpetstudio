@@ -69,6 +69,44 @@ class EditGuardRoutingRegressionTests(unittest.TestCase):
         self.assertIsNone(canvas.selection_mask)
         self.assertIsNone(canvas.model.guard.active_mask())
 
+    def test_first_edit_after_layer_duplication_updates_ownership_mask(self):
+        model = CarpetModel(8, 8)
+        model.layer_add("Overlay")
+        model.set_knot(1, 1, 1)
+        model.sync_active_mask()
+        self.assertTrue(model.layers.active.mask[1, 1])
+
+        model.layer_duplicate()
+        self.assertTrue(model.set_knot(4, 4, 2))
+        model.sync_active_mask()
+
+        self.assertTrue(model.layers.active.mask[4, 4])
+        self.assertEqual(int(model.composite_matrix[4, 4]), 2)
+
+    def test_undo_does_not_reintroduce_layer_ownership(self):
+        model = CarpetModel(8, 8)
+        model.layer_add("Overlay")
+        model.save_undo_state("paint overlay")
+        model.set_knot(3, 3, 2)
+        model.sync_active_mask()
+        self.assertTrue(model.layers.active.mask[3, 3])
+
+        self.assertTrue(model.undo())
+        self.assertFalse(model.layers.active.mask[3, 3])
+        self.assertEqual(int(model.composite_matrix[3, 3]), 0)
+        self.assertFalse(model.layers.active.mask[3, 3])
+
+    def test_apply_matrix_preserves_partial_layer_ownership(self):
+        model = CarpetModel(8, 8)
+        model.layer_add("Overlay")
+        new_matrix = model.matrix.copy()
+        new_matrix[2, 5] = 3
+
+        self.assertEqual(model.guard.apply_matrix(new_matrix), 1)
+        self.assertTrue(model.layers.active.mask[2, 5])
+        self.assertEqual(int(model.layers.active.mask.sum()), 1)
+        self.assertEqual(int(model.composite_matrix[2, 5]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
