@@ -2,7 +2,7 @@
 
 **Base:** `chore/p0-03-scope-cleanup`  
 **Working branch:** `fix/p0-edit-guard-integrity`  
-**Status:** Implementation and automated regression checks passed.
+**Status:** Implementation, automated regression checks, and Phase 7 acceptance passed.
 
 ## 1. Central edit guard
 
@@ -254,3 +254,36 @@ A follow-up source audit found that the Layers Dock directly changed layer visib
 Regression coverage now explicitly round-trips all layer metadata fields (name, visibility, opacity, lock and work area), and checks that a no-op metadata transaction preserves the redo branch.
 
 The Windows 40-step check covers the general desktop Undo/Redo capacity. It does not independently prove every Layers Dock control; those controls are covered by source-level routing and model-level regression tests. A final manual smoke check of layer metadata controls remains recommended if the application is rebuilt from this branch.
+
+## 10. Phase 7 — final acceptance (2027-01-01)
+
+**Status: COMPLETE — automated verification and owner-reported Windows GUI acceptance passed.**
+
+This section supersedes earlier “remaining/outstanding” statements in the historical notes above.
+
+### Final automated verification
+- Branch head: `26ed20d474a6ee647504ab3c38c6ffa6013f6bb0`.
+- GitHub Actions run #135: **success**.
+- Python compilation: passed.
+- Focused unit tests: passed (including the new layer-metadata history regressions).
+- Application health checks: passed.
+- End-to-end QA: passed.
+- History process-memory profiling step: passed.
+
+### Windows desktop acceptance
+The project owner confirmed successful manual Windows GUI checks:
+- Undo/Redo operation sequence (up to 40 steps).
+- Layer rename.
+- Layer visibility toggle.
+- Layer opacity change, with grouped slider interaction.
+- Layer lock/unlock.
+- Active-layer switching.
+- Layer creation and its work-area behavior.
+- Undo/Redo restoration for the tested layer operations.
+
+These are owner-performed desktop checks, not automated Windows CI results. GitHub Actions remains an Ubuntu/offscreen workflow; it does not independently validate Windows rendering, DPI or all native mouse interactions.
+
+### Phase 7 closure
+The combined model-level regression suite, deterministic randomized sequence, Jump-to coverage, Reset/Clear reference-release tests, large-map snapshot/differential transition test, cross-platform RSS profiling harness, and owner-reported Windows GUI acceptance satisfy the Phase 7 exit criteria for this remediation branch.
+
+No further Phase 7 implementation work is currently identified. Future regressions should be handled as separate issues rather than keeping this phase open.
