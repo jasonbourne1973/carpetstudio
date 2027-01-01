@@ -1695,7 +1695,7 @@ class KnotCanvas(QWidget):
                 if r is not None:
                     mask &= self._rect_mask(r)
 
-        if respect_color_mask and guard.lock_to_checked_colors:
+        if respect_color_mask:
             color_mask = guard.color_mask()
             if color_mask is not None:
                 mask &= color_mask
