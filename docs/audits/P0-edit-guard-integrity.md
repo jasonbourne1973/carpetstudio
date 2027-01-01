@@ -175,3 +175,20 @@ Latest tested branch head: 73929990135774947532e5b1c788dbda012c795e
 This is not a complete proof of HistoryManager memory safety. memory_usage() currently sums committed past and future entries; it does not include the full pre-operation capture retained in _pending, nor the retained base snapshot/palette metadata. Those allocations can therefore make actual history-related memory higher than the reported byte count. The lifetime and necessity of those retained copies, as well as large-project stress behavior and full snapshot-versus-differential transitions, still require a dedicated pass and tests.
 
 The GUI HistoryDock also still requires manual interaction testing on Windows. Offscreen CI is not a substitute for that verification.
+
+
+### Phase 7 — second pass: retained-memory accounting
+
+The previous memory report omitted the pre-operation capture held in `_pending`, its copied palette, and the retained baseline snapshot/palette/dimensions. This made the reported byte count materially understate the memory owned by HistoryManager.
+
+Changes in this pass:
+
+- `memory_usage()` now traverses the retained Undo/Redo steps and pending capture, counting NumPy arrays, palettes, Python containers and step metadata. Shared object references are counted once.
+- The empty history stack containers are excluded from the payload budget; an empty history therefore reports zero retained payload bytes.
+- The unused `_base_snapshot`, `_base_palette` and `_base_dims` copies were removed. The reachable baseline is represented by the model's current state and `_base_label`; those extra copies were never used for restoration.
+- `memory_report()` now identifies a pending operation and explicitly flags when the currently retained payload exceeds the configured byte budget.
+- A pending capture is not discarded merely to satisfy the byte cap: doing so would silently destroy the ability to undo an operation already in progress. If the pending capture alone exceeds the budget, the over-budget state is reported; after commit, normal pruning applies to committed Undo/Redo entries.
+
+New regression tests cover pending-capture accounting, explicit over-budget reporting without losing the pending Undo data, and removal of unused baseline copies.
+
+The byte count is an object-graph estimate based on Python object sizes and NumPy array allocations, not a measurement of process RSS or Qt/native allocations. Large-project stress testing and GUI validation remain outstanding.
