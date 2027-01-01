@@ -101,7 +101,8 @@ class EditMaskGuard:
 
     def active_mask(self, respect_color: bool = True,
                     respect_selection: bool = True,
-                    respect_work_area: bool = True):
+                    respect_work_area: bool = True,
+                    force_selection: bool = False):
         """ماسک نهایی اجازه نوشتن؛ None یعنی هیچ محدودیتی فعال نیست.
 
         قفل لایه، محدوده کاری لایه، قفل رنگ و قفل انتخاب همگی در یک
@@ -126,7 +127,7 @@ class EditMaskGuard:
             if cm is not None:
                 parts.append(cm)
 
-        if (respect_selection and self.lock_to_selection
+        if (respect_selection and (self.lock_to_selection or force_selection)
                 and self._region_mask is not None):
             if self._region_mask.shape != self.model.matrix.shape:
                 return np.zeros(self.model.matrix.shape, dtype=bool)
