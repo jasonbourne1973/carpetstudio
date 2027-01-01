@@ -190,16 +190,27 @@ def load_project(file_path: str):
             data = json.loads(zf.read("project.json").decode("utf-8"))
             matrix = np.load(io.BytesIO(zf.read("matrix.npy")), allow_pickle=False)
             # --- فاز ۵: خواندن لایه‌ها اگر وجود داشته باشند ---
+            metas = data.get("layers") or []
+            if not isinstance(metas, list):
+                raise ValueError("ساختار لایه‌های ذخیره‌شده نامعتبر است.")
             raw_layers = []
-            for i in range(len(data.get("layers", []))):
+            for i, meta in enumerate(metas):
                 fn, fm = f"layer_{i}.npy", f"layer_{i}_mask.npy"
                 if fn not in names or fm not in names:
-                    raw_layers = []
-                    break
-                raw_layers.append((
-                    np.load(io.BytesIO(zf.read(fn)), allow_pickle=False),
-                    np.load(io.BytesIO(zf.read(fm)), allow_pickle=False),
-                ))
+                    raise ValueError(
+                        f"فایل داده یا ماسک لایه {i + 1} ناقص است؛ "
+                        "برای جلوگیری از باز شدن پروژه خالی، بارگذاری متوقف شد.")
+                arr = np.load(io.BytesIO(zf.read(fn)), allow_pickle=False)
+                packed_mask = np.load(io.BytesIO(zf.read(fm)), allow_pickle=False)
+                work_area = None
+                fwa = f"layer_{i}_work_area.npy"
+                if bool(meta.get("has_work_area", False)):
+                    if fwa not in names:
+                        raise ValueError(
+                            f"محدوده کاری لایه {i + 1} در فایل پروژه وجود ندارد.")
+                    work_area = np.load(
+                        io.BytesIO(zf.read(fwa)), allow_pickle=False)
+                raw_layers.append((arr, packed_mask, work_area))
     except zipfile.BadZipFile:
         raise ValueError("فایل خراب است یا فرمت آن معتبر نیست.")
 
