@@ -47,5 +47,8 @@ jobs:
       - name: Run application health checks
         run: python "╪¿╪▒╪▒╪│█î_╪│┘ä╪º┘à╪¬.py"
 
+      - name: Profile HistoryManager process memory
+        run: python scripts/profile_history_memory.py
+
       - name: Run end-to-end QA scenario
         run: python "+¬+▌+¬_+▌+å+¼▌î+▌+ç_+¬+º+à+ä.py"
