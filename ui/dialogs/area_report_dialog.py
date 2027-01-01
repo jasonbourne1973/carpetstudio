@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Design area and color-distribution report dialog."""
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QAbstractItemView,
     QTableWidget, QTableWidgetItem, QHeaderView, QFileDialog, QMessageBox
 )
 from PySide6.QtGui import QColor, QDesktopServices
@@ -37,7 +37,7 @@ class AreaReportDialog(QDialog):
         ])
         self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl.setAlternatingRowColors(True)
-        self.tbl.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.tbl.setEditTriggers(QAbstractItemView.NoEditTriggers)
         layout.addWidget(self.tbl, 1)
 
         buttons = QHBoxLayout()
