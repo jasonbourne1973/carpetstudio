@@ -261,7 +261,8 @@ class EditMaskGuard:
 
     def is_restricted(self) -> bool:
         """آیا در حال حاضر محدودیتی فعال است؟"""
-        return self.active_mask() is not None
+        mask = self.active_mask()
+        return mask is not None and not bool(np.all(mask))
 
     def allows(self, x: int, y: int) -> bool:
         """آیا نوشتن روی گره (x, y) مجاز است؟"""
