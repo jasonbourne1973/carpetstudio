@@ -13,6 +13,7 @@
 
         ۱) قفل رنگ    : گره‌ای که رنگ فعلی‌اش در کارت رنگ تیک دارد
         ۲) قفل محدوده : گره‌ای که داخل محدوده انتخابی است
+        ۳) محدوده کاری لایه : گره‌ای که در ناحیه مجاز همان لایه قرار دارد
 
     اگر هر دو خاموش باشند، ماسک None برمی‌گردد یعنی «همه‌جا آزاد است»
     و برنامه دقیقاً مثل قبل رفتار می‌کند (سازگاری کامل با نسخه قدیمی).
@@ -328,6 +329,10 @@ class EditMaskGuard:
             bits.append(f"فقط {n} رنگ از {total} رنگ")
         if self.lock_to_selection and self._region_mask is not None:
             bits.append("فقط داخل محدوده انتخابی")
+        stack = getattr(self.model, "layers", None)
+        work_area = getattr(stack.active, "work_area", None) if stack is not None else None
+        if work_area is not None and not np.asarray(work_area, dtype=bool).all():
+            bits.append("فقط داخل محدوده کاری لایه")
 
         if not bits:
             return "🔓 بدون محدودیت — ویرایش روی کل نقشه"
