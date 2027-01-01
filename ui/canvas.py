@@ -1180,7 +1180,12 @@ class KnotCanvas(QWidget):
                       else np.ones(buf.shape, dtype=bool))
         flipped = np.fliplr(buf) if horizontal else np.flipud(buf)
         flipped_mask = np.fliplr(local_mask) if horizontal else np.flipud(local_mask)
-        target = self._global_mask_from_local(local_mask, x0, y0)
+        source_mask = self._global_mask_from_local(local_mask, x0, y0)
+        destination_mask = self._global_mask_from_local(flipped_mask, x0, y0)
+        if (not self.model.guard.allows_mask(source_mask)
+                or not self.model.guard.allows_mask(destination_mask)):
+            self._hint("🔒 آینه‌سازی انجام نشد؛ مبدأ یا مقصد خارج از محدوده مجاز است.")
+            return
         if self.model.guard.preview_write_region(x0, y0, flipped, flipped_mask) <= 0:
             self._hint("🔒 آینه‌سازی در محدوده مجاز تغییری ایجاد نمی‌کند.")
             return
