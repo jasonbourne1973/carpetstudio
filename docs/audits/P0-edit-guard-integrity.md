@@ -223,3 +223,20 @@ This profile validates the HistoryManager/model scenario in CI, not the full GUI
 
 
 Profiler CI follow-up: the first run exposed a script import-path issue because Python sets `sys.path[0]` to the `scripts/` directory when a file is launched by path. The harness now explicitly adds the repository root before importing `core`. The corrected workflow run is the verification gate for the profiler.
+
+
+#### Linux CI profile result (latest corrected harness)
+
+The corrected profile ran successfully in GitHub Actions on the 1200×800 model scenario:
+
+| Stage | History payload | Current RSS |
+|---|---:|---:|
+| Baseline | 0 B | 33.95 MiB |
+| Pending capture retained | 1,924,980 B | 35.87 MiB |
+| Full snapshot committed | 1,924,040 B | 37.34 MiB |
+| After Undo | 1,924,040 B | 35.70 MiB |
+| After Clear + GC | 0 B | 35.70 MiB |
+
+Peak RSS observed: **42.78 MiB**.
+
+The retained history payload returns to zero after Clear, while process RSS does not return to baseline in this short run. This is consistent with allocator arena retention and is not, by itself, proof of a leak. The weak-reference tests independently verify that the HistoryManager releases its references to the pending/committed snapshot arrays. Repeat profiling and Windows process measurements remain part of desktop acceptance.
