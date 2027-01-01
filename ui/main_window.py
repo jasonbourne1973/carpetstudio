@@ -200,8 +200,8 @@ class MainWindow(QMainWindow):
         self.act_reverse_coding.setStatusTip("بازسازی نقشه گره‌ای از متن کدبندی عددی")
         self.act_reverse_coding.triggered.connect(self.open_reverse_coding_dialog)
 
-        self.act_export_excel = QAction("📑 خروجی کامل آمار و رنگ‌ها به اکسل (Excel)...", self)
-        self.act_export_excel.setStatusTip("تولید فایل جدول اکسل .xlsx با جزئیات کامل رنگ‌ها و مصرف")
+        self.act_export_excel = QAction("📑 گزارش تعداد گره‌ها و رنگ‌ها (Excel)...", self)
+        self.act_export_excel.setStatusTip("خروجی جدول اکسل از تعداد گره‌ها و مشخصات رنگ‌های نقشه")
         self.act_export_excel.triggered.connect(self.export_excel)
 
         self.act_export_png = QAction("🖼 خروجی عکس نقشه (PNG)...", self)
