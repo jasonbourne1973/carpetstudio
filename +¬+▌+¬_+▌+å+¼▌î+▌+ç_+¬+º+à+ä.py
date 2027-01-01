@@ -201,3 +201,4 @@ print(f"  نتیجه: {step-len(fails)} از {step} مرحله موفق")
 if fails:
     print("  ناموفق: "+"، ".join(fails))
 print("="*70)
+sys.exit(1 if fails else 0)
