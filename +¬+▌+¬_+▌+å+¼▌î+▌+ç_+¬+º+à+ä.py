@@ -4,7 +4,7 @@
 فیلتر → گرادیان → Transform → Undo/Redo → Save → بستن → Open →
 Export PDF → Excel → گزارش → AutoSave → Recovery
 """
-import sys,os,tempfile; sys.path.insert(0,"/tmp/v7")
+import sys,os,tempfile; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 os.environ["QT_QPA_PLATFORM"]="offscreen"; os.environ["CARPETSTUDIO_NO_DIALOGS"]="1"
 import numpy as np
 from PySide6.QtWidgets import QApplication
@@ -146,7 +146,7 @@ S("خروجی PDF شطرنجی", s_pdf)
 def s_xls():
     from core.export_engine import ExportEngine
     p=os.path.join(TMP,"o.xlsx")
-    ExportEngine.export_excel_report(m,p)
+    ExportEngine.export_color_knot_report(m,p)
     return f"{os.path.getsize(p):,} بایت"
 S("خروجی Excel", s_xls)
 
@@ -154,8 +154,8 @@ def s_area():
     from core import area_report
     p=os.path.join(TMP,"a.pdf")
     d=area_report.build_area_report(m) if hasattr(area_report,"build_area_report") else None
-    fn=getattr(area_report,"export_area_pdf",None)
-    if fn: fn(m,p)
+    fn=getattr(area_report,"export_area_report_pdf",None)
+    if fn and d: fn(d,p)
     return f"{os.path.getsize(p):,} بایت" if os.path.exists(p) else "محاسبه شد"
 S("گزارش مساحت", s_area)
 
