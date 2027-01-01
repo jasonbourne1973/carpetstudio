@@ -177,6 +177,21 @@ class HistoryManager:
         if stack is not None:
             structural = (structural
                           or before.get("count") != len(stack.layers))
+            if not structural:
+                for old_layer, new_layer in zip(before["layers"], stack.layers):
+                    old_work = old_layer["work_area"]
+                    new_work = new_layer.work_area
+                    work_changed = (
+                        (old_work is None) != (new_work is None)
+                        or (old_work is not None and
+                            not np.array_equal(old_work, new_work))
+                    )
+                    meta_changed = old_layer["meta"] != (
+                        new_layer.name, new_layer.visible,
+                        new_layer.opacity, new_layer.locked)
+                    if work_changed or meta_changed:
+                        structural = True
+                        break
 
         if structural:
             step = _Step(p["label"], "full", p.get("full_before")
