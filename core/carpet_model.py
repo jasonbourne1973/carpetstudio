@@ -435,9 +435,19 @@ class CarpetModel:
         return i
 
     def layer_merge_down(self, index=None) -> int:
+        # اعتبارسنجی قبل از ایجاد ورودی تاریخچه؛ خطای ادغام نباید یک
+        # عملیات نیمه‌تمام در صف Undo باقی بگذارد.
+        idx = self.layers.active_index if index is None else int(index)
+        if not (1 <= idx < len(self.layers)):
+            raise ValueError("برای ادغام، یک لایه بالای لایه دیگری انتخاب کنید.")
+        if self.layers[idx].visible != self.layers[idx - 1].visible:
+            raise ValueError(
+                "نمایش دو لایه یکسان نیست. برای ادغام، ابتدا هر دو لایه را "
+                "نمایان یا هر دو را مخفی کنید."
+            )
         self.sync_active_mask()
         self.save_undo_state("ادغام لایه با زیرین")
-        i = self.layers.merge_down(index)
+        i = self.layers.merge_down(idx)
         self.on_layers_changed()
         return i
 
