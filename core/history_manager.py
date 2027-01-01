@@ -443,7 +443,12 @@ class HistoryManager:
 
     def memory_usage(self) -> int:
         """برآورد بایت‌های زنده و تحت مالکیت تاریخچه، شامل عملیات pending."""
-        return self._deep_size((self.past, self.future, self._pending), set())
+        seen = set()
+        total = sum(self._deep_size(step, seen)
+                    for step in self.past + self.future)
+        if self._pending is not None:
+            total += self._deep_size(self._pending, seen)
+        return total
 
     def memory_report(self) -> str:
         usage = self.memory_usage()
