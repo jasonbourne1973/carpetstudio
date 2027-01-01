@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-موتور جامع خروجی‌ها و محاسبات نساجی فرش (Export Engine & Textile Calculations)
-تولید نقشه شطرنجی برداری، نقشه کدبندی عددی، کدبندی معکوس، گزارش وزن نخ و خروجی اکسل
+موتور خروجی نقشه فرش
+تولید PDF شطرنجی، PDF کدبندی، ورود کدبندی معکوس، PNG و گزارش آمار گره و رنگ
 """
 import os
 import re
@@ -9,51 +9,11 @@ import numpy as np
 import cv2
 from reportlab.lib.pagesizes import A4, portrait
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.pdfgen import canvas
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-
-# ---------------------------------------------------------------------------
-# جدول طول نخ مصرفی هر گره به تفکیک جنس نخ (میلی‌متر)
-# خواسته مدیر پروژه: طول گره مستقل برای هر جنس نخ (به‌جای یک مقدار سراسری)
-# ---------------------------------------------------------------------------
-THREAD_KNOT_LENGTH_MM = {
-    "معمولی":    40.0,
-    "پشم":       40.0,
-    "کرک":       38.0,
-    "ابریشم":    32.0,
-    "گل‌ابریشم": 33.0,
-    "مرینوس":    41.0,
-    "اکرولیک":   39.0,
-}
-DEFAULT_KNOT_LENGTH_MM = 40.0
-
-# نمره متریک نخ به تفکیک جنس (متر بر گرم)
-THREAD_YARN_COUNT = {
-    "معمولی":    20.0,
-    "پشم":       20.0,
-    "کرک":       24.0,
-    "ابریشم":    45.0,
-    "گل‌ابریشم": 40.0,
-    "مرینوس":    22.0,
-    "اکرولیک":   21.0,
-}
-DEFAULT_YARN_COUNT = 20.0
-
-
-def get_knot_length_for_thread(thread: str, fallback: float = DEFAULT_KNOT_LENGTH_MM) -> float:
-    """طول نخ هر گره بر اساس جنس نخ؛ اگر جنس ناشناخته بود مقدار پیش‌فرض."""
-    return THREAD_KNOT_LENGTH_MM.get(str(thread).strip(), fallback)
-
-
-def get_yarn_count_for_thread(thread: str, fallback: float = DEFAULT_YARN_COUNT) -> float:
-    """نمره متریک نخ بر اساس جنس نخ."""
-    return THREAD_YARN_COUNT.get(str(thread).strip(), fallback)
-
 
 _PERSIAN_FONT_READY = None
 
@@ -90,240 +50,95 @@ def ensure_persian_font() -> str:
 
 class ExportEngine:
     @staticmethod
-    def calculate_yarn_weights(model, waste_percent: float = 10.0,
-                               pile_height_mm: float = 12.0,
-                               yarn_count_metric: float = 20.0,
-                               per_thread_length: bool = True) -> dict:
-        """
-        محاسبه دقیق متراژ، وزن و هزینه مصالح مصرفی نخ/خامه به تفکیک رنگ و کل طرح.
+    def export_color_knot_report(model, file_path: str) -> str:
+        """Export design-oriented knot counts and palette information to XLSX.
 
-        per_thread_length=True یعنی طول نخ هر گره بر اساس «جنس نخ» همان رنگ
-        از جدول THREAD_KNOT_LENGTH_MM خوانده شود (خواسته مدیر پروژه).
+        This report deliberately excludes yarn purchasing, production materials,
+        warp/weft estimates, pricing and manufacturing costs.
         """
         counts = model.get_color_knot_counts()
-        total_knots = model.total_knots
-        rajshmar = model.rajshmar
-
-        # طول پیش‌فرض هر گره وقتی جنس نخ مشخص نیست: پرز رفت و برگشت + قوس دور تار
-        generic_knot_len_mm = (pile_height_mm * 2) + 14.0
-        waste_factor = 1.0 + (waste_percent / 100.0)
-
-        color_reports = []
-        total_yarn_m = 0.0
-        total_weight_gr = 0.0
-
-        for col in model.palette:
-            cid = col["id"]
-            k_count = counts.get(cid, 0)
-            if k_count == 0:
-                continue
-
-            thread = col.get("thread", "معمولی")
-            if per_thread_length:
-                knot_len_mm = get_knot_length_for_thread(thread, generic_knot_len_mm)
-                count_metric = get_yarn_count_for_thread(thread, yarn_count_metric)
-            else:
-                knot_len_mm = generic_knot_len_mm
-                count_metric = yarn_count_metric
-
-            knot_len_m = knot_len_mm / 1000.0
-            net_meters = k_count * knot_len_m
-            gross_meters = net_meters * waste_factor
-            weight_gr = gross_meters / max(0.001, count_metric)
-
-            total_yarn_m += gross_meters
-            total_weight_gr += weight_gr
-
-            color_reports.append({
-                "id": cid,
-                "name": col.get("name", f"رنگ {cid}"),
-                "rgb": col["rgb"],
-                "thread": thread,
-                "knots": k_count,
-                "knot_length_mm": knot_len_mm,
-                "percent": (k_count / total_knots * 100.0) if total_knots > 0 else 0.0,
-                "meters": gross_meters,
-                "weight_gr": weight_gr,
-            })
-
-        # محاسبه تار و پود (چله و پود ضخیم/نازک)
-        warp_ends = model.width * 2
-        carpet_height_m = model.height_cm / 100.0
-        carpet_width_m = model.width_cm / 100.0
-
-        warp_length_m = warp_ends * (carpet_height_m + 0.4) * waste_factor
-        warp_weight_gr = warp_length_m / 20.0
-
-        weft_passes = model.height * 2
-        weft_length_m = weft_passes * (carpet_width_m + 0.1) * waste_factor
-        weft_weight_gr = weft_length_m / 10.0
-
-        return {
-            "colors": color_reports,
-            "total_knots": total_knots,
-            "total_yarn_m": total_yarn_m,
-            "total_weight_gr": total_weight_gr,
-            "warp_weight_gr": warp_weight_gr,
-            "weft_weight_gr": weft_weight_gr,
-            "grand_total_weight_gr": total_weight_gr + warp_weight_gr + weft_weight_gr,
-            "total_maghat": model.total_maghat,
-            "dimensions_cm": (model.width_cm, model.height_cm),
-            "rajshmar": rajshmar,
-        }
-
-    @staticmethod
-    def calculate_textile_stats(model, knot_length_mm: float = 40.0,
-                                price_per_kg: float = 850_000.0,
-                                waste_percent: float = 10.0,
-                                yarn_count_metric: float = 20.0,
-                                per_thread_length: bool = True) -> list:
-        """
-        آمار نساجی به تفکیک رنگ برای نمایش در جدول گزارش (TextileReportDialog).
-
-        خروجی: لیستی از دیکشنری‌ها با کلیدهای
-            id, rgb, name, thread, knot_count, knot_length_mm,
-            percent, length_m, weight_gr, weight_kg, cost
-        """
-        counts = model.get_color_knot_counts()
-        total_knots = max(1, model.total_knots)
-        waste_factor = 1.0 + (waste_percent / 100.0)
-
-        stats = []
-        for col in model.palette:
-            cid = col["id"]
-            k_count = int(counts.get(cid, 0))
-            if k_count == 0:
-                continue
-
-            thread = col.get("thread", "معمولی")
-            if per_thread_length:
-                k_len_mm = get_knot_length_for_thread(thread, knot_length_mm)
-                count_metric = get_yarn_count_for_thread(thread, yarn_count_metric)
-            else:
-                k_len_mm = knot_length_mm
-                count_metric = yarn_count_metric
-
-            length_m = (k_count * k_len_mm / 1000.0) * waste_factor
-            weight_gr = length_m / max(0.001, count_metric)
-            weight_kg = weight_gr / 1000.0
-            cost = weight_kg * float(price_per_kg)
-
-            stats.append({
-                "id": cid,
-                "rgb": tuple(int(v) for v in col["rgb"]),
-                "name": col.get("name", f"رنگ {cid}"),
-                "thread": thread,
-                "knot_count": k_count,
-                "knot_length_mm": k_len_mm,
-                "percent": k_count / total_knots * 100.0,
-                "length_m": round(length_m, 1),
-                "weight_gr": round(weight_gr, 1),
-                "weight_kg": round(weight_kg, 3),
-                "cost": cost,
-            })
-
-        stats.sort(key=lambda s: s["knot_count"], reverse=True)
-        return stats
-
-    @staticmethod
-    def export_excel_report(model, file_path: str, waste_percent: float = 10.0) -> str:
-        """تولید فایل اکسل حرفه‌ای، فرمت‌بندی‌شده و رنگی از آمار گره‌ها و وزن مصالح"""
-        data = ExportEngine.calculate_yarn_weights(model, waste_percent=waste_percent)
+        total_knots = int(model.total_knots)
+        if total_knots <= 0:
+            raise ValueError("نقشه خالی است و گزارش قابل تولید نیست.")
 
         wb = openpyxl.Workbook()
         ws = wb.active
-        ws.title = "گزارش مصالح و رنگ"
+        ws.title = "آمار گره و رنگ"
         ws.sheet_view.rightToLeft = True
 
         header_fill = PatternFill(start_color="1E3D59", end_color="1E3D59", fill_type="solid")
         header_font = Font(name="Tahoma", size=11, bold=True, color="FFFFFF")
-        title_font = Font(name="Tahoma", size=14, bold=True, color="17252A")
         bold_font = Font(name="Tahoma", size=10, bold=True)
-        norm_font = Font(name="Tahoma", size=10)
-
+        normal_font = Font(name="Tahoma", size=10)
         thin_border = Border(
-            left=Side(style='thin', color='CCCCCC'),
-            right=Side(style='thin', color='CCCCCC'),
-            top=Side(style='thin', color='CCCCCC'),
-            bottom=Side(style='thin', color='CCCCCC')
+            left=Side(style="thin", color="CCCCCC"),
+            right=Side(style="thin", color="CCCCCC"),
+            top=Side(style="thin", color="CCCCCC"),
+            bottom=Side(style="thin", color="CCCCCC"),
         )
 
-        ws.merge_cells("A1:G1")
-        ws["A1"] = f"گزارش تخصصی نساجی و مواد اولیه نقشه فرش: {model.name}"
-        ws["A1"].font = title_font
+        ws.merge_cells("A1:F1")
+        ws["A1"] = f"گزارش آمار گره و رنگ: {model.name}"
+        ws["A1"].font = Font(name="Tahoma", size=14, bold=True, color="17252A")
         ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
-        ws.row_dimensions[1].height = 35
+        ws.row_dimensions[1].height = 32
 
-        info_rows = [
-            ("ابعاد طرح (گره):", f"{model.width} × {model.height}", "ابعاد فیزیکی (cm):", f"{model.width_cm:.1f} × {model.height_cm:.1f}"),
-            ("رجشمار:", str(model.rajshmar), "کل مقاط:", f"{model.total_maghat:.2f}"),
-            ("مجموع کل گره‌ها:", f"{model.total_knots:,}", "درصد پرتی محاسبه‌شده:", f"{waste_percent}%")
+        info = [
+            ("ابعاد نقشه (گره):", f"{model.width} × {model.height}",
+             "ابعاد واقعی (cm):", f"{model.width_cm:.1f} × {model.height_cm:.1f}"),
+            ("رج‌شمار:", str(model.rajshmar),
+             "تعداد کل گره‌ها:", f"{total_knots:,}"),
+            ("تعداد رنگ‌های پالت:", str(len(model.palette)),
+             "رنگ‌های استفاده‌شده:", str(sum(1 for p in model.palette if counts.get(p["id"], 0) > 0))),
         ]
+        for row_idx, values in enumerate(info, start=3):
+            for col_idx, value in enumerate(values, start=1):
+                cell = ws.cell(row=row_idx, column=col_idx, value=value)
+                cell.font = bold_font if col_idx in (1, 3) else normal_font
+                cell.alignment = Alignment(horizontal="right", vertical="center")
 
-        for r_idx, row_data in enumerate(info_rows, start=3):
-            ws[f"A{r_idx}"] = row_data[0]
-            ws[f"B{r_idx}"] = row_data[1]
-            ws[f"C{r_idx}"] = row_data[2]
-            ws[f"D{r_idx}"] = row_data[3]
-            ws[f"A{r_idx}"].font = bold_font
-            ws[f"C{r_idx}"].font = bold_font
-            ws[f"B{r_idx}"].font = norm_font
-            ws[f"D{r_idx}"].font = norm_font
-
-        headers = ["کد رنگ", "نام رنگ", "نمونه رنگ", "کد نخ / قرقره", "تعداد گره", "درصد طرح", "متراژ نخ (m)", "وزن نخ (گرم)"]
+        headers = ["کد رنگ", "نام رنگ", "نمونه رنگ", "RGB", "تعداد گره", "درصد نقشه"]
         start_row = 7
-        for c_idx, h_text in enumerate(headers, start=1):
-            cell = ws.cell(row=start_row, column=c_idx, value=h_text)
+        for col_idx, title in enumerate(headers, start=1):
+            cell = ws.cell(row=start_row, column=col_idx, value=title)
             cell.font = header_font
             cell.fill = header_fill
             cell.alignment = Alignment(horizontal="center", vertical="center")
             cell.border = thin_border
-        ws.row_dimensions[start_row].height = 25
 
-        current_row = start_row + 1
-        for cr in data["colors"]:
-            ws.cell(row=current_row, column=1, value=cr["id"]).alignment = Alignment(horizontal="center")
-            ws.cell(row=current_row, column=2, value=cr["name"]).alignment = Alignment(horizontal="right")
+        used_palette = [p for p in model.palette if int(counts.get(p["id"], 0)) > 0]
+        used_palette.sort(key=lambda p: int(p["id"]))
+        for row_idx, color in enumerate(used_palette, start=start_row + 1):
+            knot_count = int(counts.get(color["id"], 0))
+            rgb = tuple(int(v) for v in color["rgb"])
+            values = [int(color["id"]), color.get("name", f"رنگ {color['id']}"),
+                      "", "#{:02X}{:02X}{:02X}".format(*rgb),
+                      knot_count, knot_count / total_knots]
+            for col_idx, value in enumerate(values, start=1):
+                cell = ws.cell(row=row_idx, column=col_idx, value=value)
+                cell.font = normal_font
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+                cell.border = thin_border
+            hex_color = "{:02X}{:02X}{:02X}".format(*rgb)
+            ws.cell(row=row_idx, column=3).fill = PatternFill(
+                start_color=hex_color, end_color=hex_color, fill_type="solid")
+            ws.cell(row=row_idx, column=5).number_format = "#,##0"
+            ws.cell(row=row_idx, column=6).number_format = "0.00%"
 
-            hex_color = f"{cr['rgb'][0]:02X}{cr['rgb'][1]:02X}{cr['rgb'][2]:02X}"
-            color_cell = ws.cell(row=current_row, column=3, value="")
-            color_cell.fill = PatternFill(start_color=hex_color, end_color=hex_color, fill_type="solid")
+        total_row = start_row + len(used_palette) + 1
+        ws.cell(row=total_row, column=2, value="جمع کل").font = bold_font
+        ws.cell(row=total_row, column=5, value=total_knots).font = bold_font
+        ws.cell(row=total_row, column=5).number_format = "#,##0"
+        ws.cell(row=total_row, column=6, value=1.0).font = bold_font
+        ws.cell(row=total_row, column=6).number_format = "0.00%"
+        for col_idx in range(1, 7):
+            ws.cell(row=total_row, column=col_idx).border = thin_border
+            ws.cell(row=total_row, column=col_idx).fill = PatternFill(
+                start_color="EAEAEA", end_color="EAEAEA", fill_type="solid")
 
-            ws.cell(row=current_row, column=4, value=str(cr["thread"])).alignment = Alignment(horizontal="center")
-            ws.cell(row=current_row, column=5, value=cr["knots"]).number_format = '#,##0'
-            ws.cell(row=current_row, column=6, value=cr["percent"] / 100.0).number_format = '0.00%'
-            ws.cell(row=current_row, column=7, value=cr["meters"]).number_format = '#,##0.0'
-            ws.cell(row=current_row, column=8, value=cr["weight_gr"]).number_format = '#,##0.0'
-
-            for c_i in range(1, 9):
-                c = ws.cell(row=current_row, column=c_i)
-                c.font = norm_font
-                c.border = thin_border
-
-            current_row += 1
-
-        summary_row = current_row
-        ws.merge_cells(f"A{summary_row}:D{summary_row}")
-        ws[f"A{summary_row}"] = "مجموع کل خامه (پرز):"
-        ws[f"A{summary_row}"].font = bold_font
-        ws[f"A{summary_row}"].alignment = Alignment(horizontal="left")
-
-        ws.cell(row=summary_row, column=5, value=f"=SUM(E{start_row+1}:E{summary_row-1})").font = bold_font
-        ws.cell(row=summary_row, column=5).number_format = '#,##0'
-        ws.cell(row=summary_row, column=6, value=1.0).font = bold_font
-        ws.cell(row=summary_row, column=6).number_format = '0.00%'
-        ws.cell(row=summary_row, column=7, value=f"=SUM(G{start_row+1}:G{summary_row-1})").font = bold_font
-        ws.cell(row=summary_row, column=7).number_format = '#,##0.0'
-        ws.cell(row=summary_row, column=8, value=f"=SUM(H{start_row+1}:H{summary_row-1})").font = bold_font
-        ws.cell(row=summary_row, column=8).number_format = '#,##0.0'
-
-        for c_i in range(1, 9):
-            ws.cell(row=summary_row, column=c_i).border = thin_border
-            ws.cell(row=summary_row, column=c_i).fill = PatternFill(start_color="EAEAEA", end_color="EAEAEA", fill_type="solid")
-
-        col_widths = {1: 10, 2: 20, 3: 12, 4: 16, 5: 14, 6: 12, 7: 16, 8: 16}
-        for c_i, w in col_widths.items():
-            ws.column_dimensions[openpyxl.utils.get_column_letter(c_i)].width = w
+        widths = {1: 12, 2: 24, 3: 14, 4: 18, 5: 18, 6: 16}
+        for col_idx, width in widths.items():
+            ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = width
 
         wb.save(file_path)
         return file_path

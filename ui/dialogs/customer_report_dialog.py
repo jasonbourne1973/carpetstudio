@@ -57,33 +57,24 @@ class CustomerReportDialog(QDialog):
         self.edit_customer.setPlaceholderText("مثال: آقای رضایی")
         grid.addWidget(self.edit_customer, 0, 1)
 
-        grid.addWidget(QLabel("کد سفارش:"), 1, 0)
-        self.edit_order = QLineEdit()
-        self.edit_order.setPlaceholderText("مثال: ORD-1404-088")
-        grid.addWidget(self.edit_order, 1, 1)
-
-        grid.addWidget(QLabel("نام طراح:"), 2, 0)
+        grid.addWidget(QLabel("نام طراح:"), 1, 0)
         self.edit_designer = QLineEdit()
-        grid.addWidget(self.edit_designer, 2, 1)
+        grid.addWidget(self.edit_designer, 1, 1)
 
-        grid.addWidget(QLabel("نام کارگاه:"), 3, 0)
-        self.edit_workshop = QLineEdit()
-        grid.addWidget(self.edit_workshop, 3, 1)
-
-        grid.addWidget(QLabel("توضیحات:"), 4, 0, Qt.AlignTop)
+        grid.addWidget(QLabel("توضیحات:"), 2, 0, Qt.AlignTop)
         self.edit_notes = QTextEdit()
         self.edit_notes.setMaximumHeight(70)
         self.edit_notes.setPlaceholderText(
             "مثال: طرح لچک ترنج تبریز با حاشیه شاه‌عباسی"
         )
-        grid.addWidget(self.edit_notes, 4, 1)
+        grid.addWidget(self.edit_notes, 2, 1)
 
-        grid.addWidget(QLabel("متن پابرگ:"), 5, 0)
+        grid.addWidget(QLabel("متن پابرگ:"), 3, 0)
         self.edit_footer = QLineEdit()
         self.edit_footer.setPlaceholderText(
-            "مثال: کارگاه فرش دستباف ... — تلفن ..."
+            "متن دلخواه مرتبط با مشخصات طرح"
         )
-        grid.addWidget(self.edit_footer, 5, 1)
+        grid.addWidget(self.edit_footer, 3, 1)
 
         layout.addWidget(form_box)
 
@@ -135,7 +126,6 @@ class CustomerReportDialog(QDialog):
     def load_saved_fields(self):
         st = self._settings
         self.edit_designer.setText(str(st.value("report/designer", "") or ""))
-        self.edit_workshop.setText(str(st.value("report/workshop", "") or ""))
         self.edit_footer.setText(str(st.value("report/footer", "") or ""))
 
     def save_fields(self):
@@ -143,15 +133,12 @@ class CustomerReportDialog(QDialog):
             return
         st = self._settings
         st.setValue("report/designer", self.edit_designer.text())
-        st.setValue("report/workshop", self.edit_workshop.text())
         st.setValue("report/footer", self.edit_footer.text())
 
     def get_extra(self) -> dict:
         return {
             "customer_name": self.edit_customer.text().strip(),
-            "order_code": self.edit_order.text().strip(),
             "designer": self.edit_designer.text().strip(),
-            "workshop": self.edit_workshop.text().strip(),
             "notes": self.edit_notes.toPlainText().strip(),
         }
 

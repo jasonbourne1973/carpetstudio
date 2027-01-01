@@ -661,9 +661,49 @@ def main():
         return f"{alive} منو زنده و سالم نگه داشته شد"
     check("عمر منوها — رفع باگ QMenu already deleted", c_menulife)
 
+    # ---- P0-03: scope boundary regression checks ----
+    def c_scope_cleanup():
+        from openpyxl import load_workbook
+        from core.export_engine import ExportEngine
+        from core.area_report import build_area_report
+        from core.customer_report import build_summary
+        from core.print_layout import PrintSettings
+        from ui.main_window import MainWindow
+
+        model = CarpetModel(8, 6)
+        area = build_area_report(model)
+        assert "cost" not in area["totals"]
+        assert all("weight_kg" not in row and "length_m" not in row
+                   for row in area["rows"])
+
+        summary = build_summary(model, {
+            "order_code": "OUT-OF-SCOPE",
+            "workshop": "OUT-OF-SCOPE",
+        })
+        assert "order_code" not in summary and "workshop" not in summary
+        assert not hasattr(PrintSettings(), "ad_text")
+
+        xlsx_path = os.path.join(TMP, "scope-cleanup.xlsx")
+        ExportEngine.export_color_knot_report(model, xlsx_path)
+        workbook = load_workbook(xlsx_path, data_only=True)
+        headers = [cell.value for cell in workbook.active[7]]
+        assert headers == ["کد رنگ", "نام رنگ", "نمونه رنگ", "RGB",
+                           "تعداد گره", "درصد نقشه"]
+        assert not any("هزینه" in str(value) for value in headers)
+
+        window = MainWindow()
+        _KEEP.append(window)
+        assert not hasattr(window, "act_textile_report")
+        assert "صوت" not in window.act_reverse_coding.text()
+        return "گزارش‌های طراحی بدون هزینه/مواد/سفارش/کارگاه و بدون برچسب صوتی"
+
+    check("P0-03 — مرز محدوده محصول", c_scope_cleanup)
+
     print("=" * 62)
     good = sum(1 for ok, _, _ in results if ok)
     print(f"  نتیجه: {good} از {len(results)} بررسی موفق")
+
+
     print("=" * 62)
     if good < len(results):
         print("\nموارد ناموفق:")

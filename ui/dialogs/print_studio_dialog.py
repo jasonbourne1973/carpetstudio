@@ -379,15 +379,9 @@ class PrintStudioDialog(QDialog):
         self.edit_footer.textChanged.connect(self.touch)
         fg.addWidget(self.edit_footer, 1, 1)
 
-        fg.addWidget(QLabel("متن تبلیغاتی:"), 2, 0)
-        self.edit_ad = QLineEdit()
-        self.edit_ad.setPlaceholderText("مثال: کارگاه فرش دستباف ... — ۰۹۱۲...")
-        self.edit_ad.textChanged.connect(self.touch)
-        fg.addWidget(self.edit_ad, 2, 1)
-
         self.chk_pageno = QCheckBox("شماره صفحه")
         self.chk_pageno.setChecked(True); self.chk_pageno.toggled.connect(self.touch)
-        fg.addWidget(self.chk_pageno, 3, 0, 1, 2)
+        fg.addWidget(self.chk_pageno, 2, 0, 1, 2)
         v.addWidget(fbox)
 
         self.chk_remember = QCheckBox("این تنظیمات را برای دفعه بعد به خاطر بسپار")
@@ -462,7 +456,6 @@ class PrintStudioDialog(QDialog):
         s.logo_path = self.edit_logo.text().strip()
         s.show_footer = self.chk_footer.isChecked()
         s.footer_text = self.edit_footer.text().strip()
-        s.ad_text = self.edit_ad.text().strip()
         s.show_page_numbers = self.chk_pageno.isChecked()
         return s
 
@@ -482,7 +475,6 @@ class PrintStudioDialog(QDialog):
         self.spin_ky.setValue(int(s.knots_per_page_y))
         self.spin_cell.setValue(float(s.cell_size_mm))
         self.edit_footer.setText(s.footer_text or "")
-        self.edit_ad.setText(s.ad_text or "")
         self.edit_logo.setText(s.logo_path or "")
 
     def save_settings(self, s: PrintSettings):
