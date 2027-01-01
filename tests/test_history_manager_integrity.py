@@ -224,11 +224,12 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
         self.assertGreater(pending_usage, model.matrix.nbytes)
         self.assertIn("عملیات در انتظار", model.history.display_labels())
         self.assertIn("در انتظار ثبت", model.history.memory_report())
+        model.matrix[0, 0] = 3
 
         model.history.commit(model)
         committed_usage = model.history.memory_usage()
         self.assertGreater(committed_usage, 0)
-        self.assertEqual(committed_usage, pending_usage)
+        self.assertLess(committed_usage, pending_usage)
 
     def test_pending_snapshot_over_budget_is_reported_without_losing_undo(self):
         model = CarpetModel(40, 30)
