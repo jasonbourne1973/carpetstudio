@@ -98,6 +98,20 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
             ["شروع", "اول", "شاخه جدید"],
         )
 
+    def test_noop_operation_after_undo_preserves_redo_branch(self):
+        model = CarpetModel(8, 4)
+        model.history.reset(model, "شروع")
+        self._edit(model, "اول", 0, 1)
+        self._edit(model, "دوم", 1, 2)
+        self.assertTrue(model.undo())
+        self.assertTrue(model.history.can_redo)
+
+        model.save_undo_state("عملیات بدون تغییر")
+        model.history.commit(model)
+        self.assertTrue(model.history.can_redo)
+        self.assertTrue(model.redo())
+        self.assertEqual(int(model.matrix[0, 1]), 2)
+
     def test_noop_does_not_create_a_history_entry(self):
         model = CarpetModel(5, 4)
         model.history.reset(model, "شروع")
