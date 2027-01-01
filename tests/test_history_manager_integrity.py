@@ -255,6 +255,48 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
         self.assertFalse(hasattr(model.history, "_base_palette"))
         self.assertFalse(hasattr(model.history, "_base_dims"))
 
+    def test_large_project_diff_full_diff_transition_round_trip(self):
+        model = CarpetModel(1200, 800)
+        model.history = HistoryManager(
+            max_entries=8, max_bytes=64 * 1024 * 1024
+        )
+        model.history.reset(model, "نقشه بزرگ")
+        initial = model.matrix.copy()
+
+        # Small edit uses the differential representation.
+        self._edit(model, "تغییر نقطه‌ای", 0, 1)
+        self.assertEqual(model.history.past[-1].kind, "diff")
+        after_first = model.matrix.copy()
+
+        # A broad edit crosses the full-snapshot threshold.
+        model.save_undo_state("تغییر گسترده")
+        model.matrix.ravel()[:400_000] = 2
+        model.history.commit(model)
+        self.assertEqual(model.history.past[-1].kind, "full")
+        after_second = model.matrix.copy()
+
+        # A small edit after a full snapshot must still be differential.
+        model.save_undo_state("تغییر نهایی")
+        model.matrix[799, 1199] = 3
+        model.history.commit(model)
+        self.assertEqual(model.history.past[-1].kind, "diff")
+        final_state = model.matrix.copy()
+        self.assertGreater(model.history.memory_usage(), 0)
+
+        self.assertTrue(model.undo())
+        np.testing.assert_array_equal(model.matrix, after_second)
+        self.assertTrue(model.undo())
+        np.testing.assert_array_equal(model.matrix, after_first)
+        self.assertTrue(model.undo())
+        np.testing.assert_array_equal(model.matrix, initial)
+
+        self.assertTrue(model.redo())
+        np.testing.assert_array_equal(model.matrix, after_first)
+        self.assertTrue(model.redo())
+        np.testing.assert_array_equal(model.matrix, after_second)
+        self.assertTrue(model.redo())
+        np.testing.assert_array_equal(model.matrix, final_state)
+
 
 if __name__ == "__main__":
     unittest.main()
