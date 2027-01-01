@@ -1,31 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-گزارش مساحت و مصرف نخ به تفکیک رنگ — فاز ۶
-==============================================
-خواسته مدیر پروژه (اولویت نارنجی): «گزارش مساحت» و «طول نخ به تفکیک
-جنس نخ».
-
-این ماژول برای هر رنگ محاسبه می‌کند:
-    * تعداد گره و درصد از کل نقشه
-    * مساحت واقعی روی فرش (سانتی‌متر مربع و متر مربع)
-    * تعداد مقاط
-    * طول نخ مصرفی (متر) بر اساس جنس نخ همان رنگ
-    * وزن تقریبی (گرم و کیلوگرم)
-    * سهم هزینه (اگر قیمت هر کیلو داده شود)
-
-خروجی هم به‌صورت دیکشنری (برای نمایش در جدول) و هم PDF فارسی.
+گزارش هندسه نقشه و توزیع رنگ — فاز صفر پاک‌سازی
+================================================
+این گزارش فقط داده‌های طراحی را نمایش می‌دهد:
+تعداد گره، سهم هر رنگ، مساحت واقعی و مقاط.
+محاسبات مصرف مواد، خرید نخ و هزینه تولید در این گزارش قرار نمی‌گیرند.
 """
-import os
 from datetime import datetime
-
-import numpy as np
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as rl_canvas
 
-from core.export_engine import ensure_persian_font, THREAD_KNOT_LENGTH_MM
+from core.export_engine import ensure_persian_font
 
 
 def build_area_report(model) -> dict:
