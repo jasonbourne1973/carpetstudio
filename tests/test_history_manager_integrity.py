@@ -339,7 +339,9 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
                 x = rng.randrange(model.width)
                 old = int(model.matrix[y, x])
                 color = (old + rng.randrange(1, 6)) % 6
-                self._edit(model, "ویرایش تصادفی %d" % step, x, color)
+                model.save_undo_state("ویرایش تصادفی %d" % step)
+                model.matrix[y, x] = color
+                model.history.commit(model)
                 if not np.array_equal(model.matrix, states[cursor]):
                     states = states[:cursor + 1]
                     states.append(model.matrix.copy())
