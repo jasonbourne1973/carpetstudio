@@ -271,31 +271,59 @@ def load_project(file_path: str):
     model.latin_name = str(data.get("latin_name", "RecoveredCarpet"))
     model.palette = palette
 
-    # --- فاز ۵: بازسازی لایه‌ها ---
+    # --- بازسازی لایه‌ها و محدوده کاری ---
     from core.layers import Layer
-    metas = data.get("layers", [])
-    if raw_layers and len(raw_layers) == len(metas):
+    metas = data.get("layers") or []
+    if metas:
+        if len(raw_layers) != len(metas):
+            raise ValueError("تعداد فایل‌های لایه با مشخصات پروژه هم‌خوانی ندارد.")
+        if len(metas) > 32:
+            raise ValueError("تعداد لایه‌های پروژه از حد مجاز بیشتر است.")
+
         built = []
-        for (arr, packed), meta in zip(raw_layers, metas):
+        expected_bytes = (height * width + 7) // 8
+        for i, ((arr, packed, packed_work_area), meta) in enumerate(
+                zip(raw_layers, metas)):
             arr = np.asarray(arr, dtype=np.uint8)
             if arr.shape != (height, width):
-                built = []
-                break
-            mask = np.unpackbits(np.asarray(packed, dtype=np.uint8),
-                                 count=height * width).astype(bool)
+                raise ValueError(f"ابعاد ماتریس لایه {i + 1} نامعتبر است.")
+
+            packed = np.asarray(packed, dtype=np.uint8).reshape(-1)
+            if packed.size != expected_bytes:
+                raise ValueError(f"ماسک مالکیت لایه {i + 1} ناقص یا خراب است.")
+            mask = np.unpackbits(
+                packed, count=height * width).astype(bool).reshape(height, width)
+
+            work_area = None
+            if packed_work_area is not None:
+                packed_work_area = np.asarray(
+                    packed_work_area, dtype=np.uint8).reshape(-1)
+                if packed_work_area.size != expected_bytes:
+                    raise ValueError(f"محدوده کاری لایه {i + 1} ناقص یا خراب است.")
+                work_area = np.unpackbits(
+                    packed_work_area, count=height * width
+                ).astype(bool).reshape(height, width)
+
             built.append(Layer(
                 meta.get("name", "لایه"),
                 arr,
-                mask.reshape(height, width),
+                mask,
                 bool(meta.get("visible", True)),
                 float(meta.get("opacity", 1.0)),
                 bool(meta.get("locked", False)),
+                work_area,
             ))
-        if built:
-            model.layers.layers = built
-            model.layers.set_active(int(data.get("active_layer", 0)))
-    if len(model.layers) == 1 and not metas:
-        # فایل نسخه ۱ (بدون لایه) — تبدیل خودکار به یک لایه
+
+        model.layers.layers = built
+        active_index = int(data.get("active_layer", 0))
+        if not model.layers.set_active(active_index):
+            raise ValueError("شماره لایه فعال در فایل پروژه نامعتبر است.")
+        if not np.array_equal(model.layers.composite(), matrix):
+            raise ValueError(
+                "ماتریس ترکیبی با داده لایه‌های ذخیره‌شده مطابقت ندارد؛ "
+                "پروژه احتمالاً ناقص یا ناسازگار است.")
+    else:
+        # فایل‌های قدیمی بدون ساختار لایه: ماتریس اصلی به لایه پایه منتقل می‌شود.
         model.matrix = matrix.copy()
 
     model.on_layers_changed()
