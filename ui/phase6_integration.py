@@ -573,9 +573,9 @@ def open_image_to_layer(win):
 
     sub_b = block[0:ye - ys, 0:xe - xs]
     sub_m = mask[0:ye - ys, 0:xe - xs]
-    written = model.guard.write_region(
+    model.guard.write_region(
         x0, y0, block, mask, respect_color=False, respect_selection=False)
-    if layer.mask is not None and written:
+    if layer.mask is not None:
         layer.mask[ys:ye, xs:xe][sub_m] = True
 
     # ماتریس لایه فعال را با composite جایگزین نکن؛ composite فقط برای نمایش است.
