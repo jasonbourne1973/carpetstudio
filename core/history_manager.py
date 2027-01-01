@@ -209,8 +209,9 @@ class HistoryManager:
         else:
             pairs = []
             for i, l in enumerate(stack.layers):
-                om, ok = before["layers"][i]
-                pairs.append((om, ok, l.matrix, l.mask))
+                old_layer = before["layers"][i]
+                pairs.append((old_layer["matrix"], old_layer["mask"],
+                              l.matrix, l.mask))
 
         changed_total = 0
         size_total = 0
