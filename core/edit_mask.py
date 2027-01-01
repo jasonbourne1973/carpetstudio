@@ -191,7 +191,9 @@ class EditMaskGuard:
             self.model.matrix[changed] = values[changed]
         return int(np.count_nonzero(changed))
 
-    def preview_write_region(self, x: int, y: int, values, mask=None) -> int:
+    def preview_write_region(self, x: int, y: int, values, mask=None,
+                            respect_color: bool = True,
+                            respect_selection: bool = True) -> int:
         """تعداد تغییرات بافر محلی بدون اعمال آن."""
         values = np.asarray(values, dtype=self.model.matrix.dtype)
         if values.ndim != 2:
@@ -212,12 +214,15 @@ class EditMaskGuard:
         local_mask = local_mask[sy0:sy1, sx0:sx1]
         src = values[sy0:sy1, sx0:sx1]
         current = self.model.matrix[y0:y1, x0:x1]
-        allowed = self.active_mask()
+        allowed = self.active_mask(respect_color=respect_color,
+                                   respect_selection=respect_selection)
         if allowed is not None:
             local_mask = local_mask & allowed[y0:y1, x0:x1]
         return int(np.count_nonzero(local_mask & (current != src)))
 
-    def write_region(self, x: int, y: int, values, mask=None) -> int:
+    def write_region(self, x: int, y: int, values, mask=None,
+                     respect_color: bool = True,
+                     respect_selection: bool = True) -> int:
         """نوشتن بافر دوبعدی در مختصات بوم با رعایت همه محدودیت‌ها."""
         values = np.asarray(values, dtype=self.model.matrix.dtype)
         if values.ndim != 2:
@@ -242,7 +247,8 @@ class EditMaskGuard:
         src = values[sy0:sy1, sx0:sx1]
         current = self.model.matrix[y0:y1, x0:x1]
 
-        allowed = self.active_mask()
+        allowed = self.active_mask(respect_color=respect_color,
+                                   respect_selection=respect_selection)
         if allowed is not None:
             local_mask = local_mask & allowed[y0:y1, x0:x1]
         if not local_mask.any():
