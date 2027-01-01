@@ -49,8 +49,10 @@ class _Step:
     def nbytes(self) -> int:
         if self.kind == "full":
             total = 0
-            for (_n, m, k, *_r) in self.payload[0]:
-                total += m.nbytes + k.nbytes
+            for item in self.payload[0]:
+                total += item[1].nbytes + item[2].nbytes
+                if len(item) > 6 and item[6] is not None:
+                    total += item[6].nbytes
             return total
         total = 0
         for d in self.payload:
