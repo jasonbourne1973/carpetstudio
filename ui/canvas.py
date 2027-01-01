@@ -1150,7 +1150,7 @@ class KnotCanvas(QWidget):
             self._hint("🔒 چرخش انجام نشد؛ بخشی از مبدأ یا مقصد خارج از محدوده مجاز است.")
             return
         if (self.model.guard.preview_write_mask(source_mask, 0) == 0
-                and self.model.guard.preview_write_mask(destination_mask, rotated) == 0):
+                and self.model.guard.preview_write_region(tx, ty, rotated, rotated_mask) == 0):
             return
         self.commit_history("چرخش محدوده انتخابی")
         self.model.guard.write_masked(source_mask, 0)
@@ -1224,7 +1224,7 @@ class KnotCanvas(QWidget):
             self._hint("🔒 تغییر اندازه انجام نشد؛ بخشی از مبدأ یا مقصد خارج از محدوده مجاز است.")
             return
         if (self.model.guard.preview_write_mask(source_mask, 0) == 0
-                and self.model.guard.preview_write_mask(destination_mask, resized) == 0):
+                and self.model.guard.preview_write_region(tx, ty, resized, resized_mask) == 0):
             return
         self.commit_history("تغییر اندازه محدوده")
         self.model.guard.write_masked(source_mask, 0)
