@@ -42,6 +42,8 @@ Selection guard masks are resynchronized after transforms and moves.
 ## 3. Phase-six integration
 
 - Master-palette remapping now refuses to run when edit restrictions are active or when a multi-layer project would be partially remapped.
+- Global and selection-only color replacement now use the central guard, record Undo/Redo, and preserve a palette color while any layer still owns nodes using it.
+- The replacement preview now uses the active-layer matrix and the same effective guard mask as execution.
 - Image-to-layer insertion uses the guarded region-write API. It explicitly ignores color/selection locks for the newly created layer, but still honors layer/work-area constraints.
 - The composite preview is no longer assigned back into the active layer during image insertion or full-canvas rotation; this avoids flattening layer content into the active layer.
 - Whole-canvas rotation carries each layer's work-area mask along with its matrix and ownership mask.
@@ -61,7 +63,7 @@ Selection guard masks are resynchronized after transforms and moves.
 
 The GitHub Actions workflow runs:
 - `python -m compileall -q .`
-- `python -m unittest discover -s tests -v`
+- `python -m unittest discover -s tests -v` — 15 focused tests.
 - the 24-check application health script
 - the 20-step end-to-end QA scenario
 
@@ -74,10 +76,11 @@ Focused tests cover:
 - guarded fill and frame border,
 - clone/resize/transform preservation,
 - work-area and metadata Undo/Redo,
-- project v3 round-trip,
+- project v3 round-trip and v2 compatibility,
 - project v2 compatibility,
-- rejection of missing layer payloads.
+- rejection of missing layer payloads,
+- guarded color replacement and Undo/Redo, including color retention when another layer still uses it.
 
 ## 6. Remaining items
 
-This remediation does **not** yet fix the separate `replace_color_masked` Undo/Redo issue. That remains the next targeted correction. Manual Windows GUI verification is also still required; Qt offscreen tests do not validate visual layout, DPI or real mouse behavior.
+The previously identified `replace_color_masked` Undo/Redo issue is addressed by this branch. Manual Windows GUI verification is also still required; Qt offscreen tests do not validate visual layout, DPI or real mouse behavior.
