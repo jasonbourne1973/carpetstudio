@@ -1283,13 +1283,29 @@ class KnotCanvas(QWidget):
         if (nx, ny) == (ox, oy):
             self.update()
             return
+        source_mask = self._rect_mask((ox, oy, ox + buf.shape[1] - 1,
+                                       oy + buf.shape[0] - 1))
+        destination_mask = self._global_mask_from_local(
+            np.ones(buf.shape, dtype=bool), nx, ny)
+        if (not self.model.guard.allows_mask(source_mask)
+                or not self.model.guard.allows_mask(destination_mask)):
+            self._hint("🔒 جابه‌جایی انجام نشد؛ مبدأ یا مقصد خارج از محدوده مجاز است.")
+            self.update()
+            return
+        if (self.model.guard.preview_write_mask(source_mask, 0) == 0
+                and self.model.guard.preview_write_region(nx, ny, buf) == 0):
+            self.update()
+            return
         self.commit_history("جابه‌جایی محدوده")
-        self.selection_mask = None
-        self.model.matrix[oy:oy + buf.shape[0], ox:ox + buf.shape[1]] = 0
-        placed = self._blit_top_left(buf, nx, ny)
+        self.model.guard.write_masked(source_mask, 0)
+        placed = self.model.guard.write_region(nx, ny, buf)
         if placed:
-            self.selection_start = (placed[0], placed[1])
-            self.selection_end = (placed[2], placed[3])
+            placed_rect = (max(0, nx), max(0, ny),
+                           min(self.model.width - 1, nx + buf.shape[1] - 1),
+                           min(self.model.height - 1, ny + buf.shape[0] - 1))
+            self.selection_start = (placed_rect[0], placed_rect[1])
+            self.selection_end = (placed_rect[2], placed_rect[3])
+            self.selection_mask = destination_mask
             self.has_active_selection = True
         self._cache_dirty = True
         self.model_updated.emit()
