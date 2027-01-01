@@ -527,7 +527,8 @@ class CarpetModel:
         self.matrix[target] = color_id
         return changed
 
-    def replace_color_masked(self, old_color_id: int, new_color_id: int) -> int:
+    def replace_color_masked(self, old_color_id: int, new_color_id: int,
+                             selection_only: bool = False) -> int:
         """تبدیل رنگ به رنگ، فقط در گره‌های مجاز.
 
         برخلاف replace_color قدیمی که همیشه کل نقشه را می‌گرفت، این نسخه
@@ -536,6 +537,9 @@ class CarpetModel:
         if old_color_id == new_color_id:
             return 0
         target = (self.matrix == old_color_id)
+        allowed = self.guard.active_mask(force_selection=selection_only)
+        if allowed is not None:
+            target &= allowed
         changed = self.guard.preview_write_mask(target, new_color_id)
         if changed <= 0:
             return 0
