@@ -31,7 +31,7 @@ from ui.dialogs.customer_report_dialog import CustomerReportDialog
 from ui.dialogs.print_studio_dialog import PrintStudioDialog
 from ui.dialogs.filter_studio_dialog import FilterStudioDialog
 from ui.dialogs.export_dialogs import (
-    CheckeredPdfDialog, CodingPdfDialog, TextileReportDialog, PngExportDialog
+    CheckeredPdfDialog, CodingPdfDialog, PngExportDialog
 )
 from ui.theme import DARK_THEME_QSS
 
@@ -196,13 +196,9 @@ class MainWindow(QMainWindow):
         self.act_export_coding.setStatusTip("تولید دفترچه کدبندی عددی رج‌به‌رج فرش")
         self.act_export_coding.triggered.connect(self.open_coding_pdf_dialog)
 
-        self.act_reverse_coding = QAction("🎙 ورود متن نقشه صوتی / کدبندی معکوس...", self)
-        self.act_reverse_coding.setStatusTip("تبدیل متن نقشه صوتی یا عددی به نقشه گرافیکی فرش")
+        self.act_reverse_coding = QAction("🔢 ورود نقشه کدبندی عددی...", self)
+        self.act_reverse_coding.setStatusTip("بازسازی نقشه گره‌ای از متن کدبندی عددی")
         self.act_reverse_coding.triggered.connect(self.open_reverse_coding_dialog)
-
-        self.act_textile_report = QAction("📊 گزارش مصرف خامه و مصالح نساجی...", self)
-        self.act_textile_report.setStatusTip("محاسبه دقیق وزن نخ، خامه، تار و پود و هزینه نساجی")
-        self.act_textile_report.triggered.connect(self.open_textile_report_dialog)
 
         self.act_export_excel = QAction("📑 خروجی کامل آمار و رنگ‌ها به اکسل (Excel)...", self)
         self.act_export_excel.setStatusTip("تولید فایل جدول اکسل .xlsx با جزئیات کامل رنگ‌ها و مصرف")
@@ -423,7 +419,6 @@ class MainWindow(QMainWindow):
         m_export.addAction(self.act_print_studio)   # فاز ۴
         m_export.addAction(self.act_export_checkered)
         m_export.addAction(self.act_export_coding)
-        m_export.addAction(self.act_textile_report)
         m_export.addAction(self.act_export_excel)
         m_export.addAction(self.act_export_png)
         m_export.addSeparator()
@@ -547,10 +542,6 @@ class MainWindow(QMainWindow):
         btn_cod_pdf = QPushButton("🔢 PDF کدبندی")
         btn_cod_pdf.clicked.connect(self.open_coding_pdf_dialog)
         tb_top.addWidget(btn_cod_pdf)
-
-        btn_report = QPushButton("📊 گزارش نساجی")
-        btn_report.clicked.connect(self.open_textile_report_dialog)
-        tb_top.addWidget(btn_report)
 
         tb_top.addSeparator()
 
@@ -1116,14 +1107,10 @@ class MainWindow(QMainWindow):
         self.update_info_panel()
         self.mark_dirty("کدبندی معکوس")
 
-    def open_textile_report_dialog(self):
-        dlg = TextileReportDialog(self.canvas.model, parent=self)
-        dlg.exec()
-
     def export_excel(self):
         path, _ = QFileDialog.getSaveFileName(
-            self, "خروجی جدول اکسل مصالح و رنگ‌ها",
-            f"{self.canvas.model.name}_textile_report.xlsx",
+            self, "خروجی آمار گره و رنگ به اکسل",
+            f"{self.canvas.model.name}_color-knot-report.xlsx",
             "Excel Files (*.xlsx);;All Files (*.*)"
         )
         if not path:
@@ -1131,8 +1118,8 @@ class MainWindow(QMainWindow):
         if not path.lower().endswith(".xlsx"):
             path += ".xlsx"
         try:
-            ExportEngine.export_excel_report(self.canvas.model, path)
-            QMessageBox.information(self, "خروجی اکسل", f"گزارش نساجی با موفقیت ذخیره شد:\n{path}")
+            ExportEngine.export_color_knot_report(self.canvas.model, path)
+            QMessageBox.information(self, "خروجی اکسل", f"گزارش آمار گره و رنگ با موفقیت ذخیره شد:\n{path}")
         except Exception as e:
             QMessageBox.critical(self, "خطا در خروجی اکسل", f"خطا در ایجاد فایل اکسل:\n{e}")
 
