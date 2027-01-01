@@ -734,7 +734,8 @@ class ColorTableDock(QDockWidget):
         if data.get("only_region"):
             # فقط داخل محدوده انتخاب‌شده؛ رنگ از پالت حذف نمی‌شود
             changed = self.model.replace_color_masked(
-                old_color_id=color_id, new_color_id=target_id)
+                old_color_id=color_id, new_color_id=target_id,
+                selection_only=True)
             if changed == 0:
                 QMessageBox.information(
                     self, "تغییری انجام نشد",
