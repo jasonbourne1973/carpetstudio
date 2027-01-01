@@ -25,6 +25,7 @@
     پس هیچ‌کدام از فایل‌های دیگر برنامه نیاز به تغییر ندارند.
 """
 import copy
+import sys
 
 import numpy as np
 
@@ -71,9 +72,6 @@ class HistoryManager:
         self.max_bytes = int(max_bytes)
         self._base_label = "ایجاد طرح"
         self._current_label = None   # نام عملیاتی که به وضعیت فعلی رسید
-        self._base_snapshot = None
-        self._base_palette = None
-        self._base_dims = None
         self.past = []
         self.future = []
         self._pending = None        # وضعیت گرفته‌شده قبل از عملیات جاری
@@ -131,9 +129,6 @@ class HistoryManager:
         """شروع تاریخچه تازه (طرح جدید، باز کردن پروژه، بازیابی...)."""
         self._base_label = label or "ایجاد طرح"
         self._current_label = None
-        self._base_snapshot = self._full_payload(model)
-        self._base_palette = copy.deepcopy(model.palette)
-        self._base_dims = (model.width, model.height)
         self.past = []
         self.future = []
         self._pending = None
@@ -413,17 +408,53 @@ class HistoryManager:
         labels.extend(step.label for step in reversed(self.future))
         return labels
 
+    @staticmethod
+    def _deep_size(value, seen):
+        """اندازه تقریبی حافظه اشیای نگه‌داری‌شده توسط تاریخچه.
+
+        آرایه‌ها، پالت‌های کپی‌شده، ساختارهای پایتونی و capture عملیات
+        در انتظار commit را هم می‌شمارد. اشیای مشترک فقط یک‌بار حساب می‌شوند.
+        """
+        obj_id = id(value)
+        if obj_id in seen:
+            return 0
+        seen.add(obj_id)
+        size = sys.getsizeof(value)
+
+        if isinstance(value, np.ndarray):
+            return size
+        if isinstance(value, dict):
+            return size + sum(
+                HistoryManager._deep_size(k, seen) +
+                HistoryManager._deep_size(v, seen)
+                for k, v in value.items()
+            )
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return size + sum(HistoryManager._deep_size(v, seen) for v in value)
+        if hasattr(value, "__dict__"):
+            return size + HistoryManager._deep_size(vars(value), seen)
+        slots = getattr(type(value), "__slots__", ())
+        if isinstance(slots, str):
+            slots = (slots,)
+        return size + sum(
+            HistoryManager._deep_size(getattr(value, name), seen)
+            for name in slots if hasattr(value, name)
+        )
+
     def memory_usage(self) -> int:
-        """مصرف حافظه تاریخچه بر حسب بایت."""
-        return sum(s.nbytes() for s in self.past) + \
-               sum(s.nbytes() for s in self.future)
+        """برآورد بایت‌های زنده و تحت مالکیت تاریخچه، شامل عملیات pending."""
+        return self._deep_size((self.past, self.future, self._pending), set())
 
     def memory_report(self) -> str:
-        mb = self.memory_usage() / (1024.0 * 1024.0)
+        usage = self.memory_usage()
+        mb = usage / (1024.0 * 1024.0)
         diffs = sum(1 for s in self.past if s.kind == "diff")
         fulls = len(self.past) - diffs
+        pending = " + یک عملیات در انتظار ثبت" if self._pending is not None else ""
+        over = " — بالاتر از سقف تنظیم‌شده" if usage > self.max_bytes else ""
         return (f"{len(self.past)} قدم واگرد + {len(self.future)} قدم ازنو "
-                f"({diffs} تفاضلی، {fulls} کامل) — {mb:.1f} مگابایت")
+                f"({diffs} تفاضلی، {fulls} کامل){pending} — "
+                f"{mb:.1f} مگابایت{over}")
 
     # =================================================================
     def _enforce_cap(self):
