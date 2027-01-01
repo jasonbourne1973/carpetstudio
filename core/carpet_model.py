@@ -272,16 +272,33 @@ class CarpetModel:
     def get_checked_color_ids(self) -> set:
         return {p["id"] for p in self.palette if p.get("checked", True)}
 
-    def replace_color(self, old_color_id: int, new_color_id: int, delete_from_palette: bool = False) -> bool:
-        """جایگزینی همه گره‌های یک رنگ؛ رنگ زمینه (کد ۰) محافظت می‌شود."""
-        if old_color_id == 0:
+    def replace_color(self, old_color_id: int, new_color_id: int,
+                      delete_from_palette: bool = False) -> bool:
+        """جایگزینی رنگ با رعایت قفل‌ها؛ رنگ زمینه (کد ۰) محافظت می‌شود."""
+        if old_color_id == 0 or old_color_id == new_color_id:
             return False
         if self.get_color_by_id(new_color_id) is None:
             return False
+
+        target = self.matrix == old_color_id
+        changed = self.guard.preview_write_mask(target, new_color_id)
+        if changed <= 0:
+            return False
+
         self.save_undo_state("جایگزینی رنگ")
-        self.matrix[self.matrix == old_color_id] = new_color_id
+        self.guard.write_masked(target, new_color_id)
+
         if delete_from_palette:
-            self.palette = [p for p in self.palette if p["id"] != old_color_id]
+            if self.layers is not None:
+                still_used = any(
+                    bool(np.any((layer.matrix == old_color_id) & layer.mask))
+                    for layer in self.layers.layers
+                )
+            else:
+                still_used = bool(np.any(self.matrix == old_color_id))
+            if not still_used:
+                self.palette = [p for p in self.palette
+                                if p["id"] != old_color_id]
         return True
 
     def merge_palette_colors(self, colors: list) -> tuple:
@@ -516,13 +533,14 @@ class CarpetModel:
         برخلاف replace_color قدیمی که همیشه کل نقشه را می‌گرفت، این نسخه
         قفل محدوده و قفل رنگ را رعایت می‌کند و رنگ را از پالت حذف نمی‌کند.
         """
+        if old_color_id == new_color_id:
+            return 0
         target = (self.matrix == old_color_id)
-        m = self.guard.active_mask()
-        if m is not None:
-            target = target & m
-        changed = int(np.count_nonzero(target))
-        self.matrix[target] = new_color_id
-        return changed
+        changed = self.guard.preview_write_mask(target, new_color_id)
+        if changed <= 0:
+            return 0
+        self.save_undo_state("جایگزینی رنگ در محدوده")
+        return self.guard.write_masked(target, new_color_id)
 
     def masked_color_counts(self) -> dict:
         """شمارش مصرف رنگ‌ها فقط داخل ناحیه مجاز فعلی."""
