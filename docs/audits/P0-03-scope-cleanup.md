@@ -29,6 +29,9 @@ CarpetStudio remains a specialist application for hand-knotted carpet design and
 - `ui/dialogs/area_report_dialog.py` — removed yarn/material/cost controls and columns; retained PDF/XLSX design reports.
 - `ui/dialogs/customer_report_dialog.py` — removed order-code and workshop fields.
 - `core/customer_report.py` — removed order/workshop metadata from generated design sheets.
+- `ui/dialogs/print_studio_dialog.py` — removed the workshop-advertising field from Print Studio.
+- `core/print_layout.py` — removed advertising text from printed map footers.
+- `ui/phase6_integration.py` — renamed the area-report menu entry to match its design-only contents.
 
 ## Acceptance checks
 
@@ -37,6 +40,7 @@ CarpetStudio remains a specialist application for hand-knotted carpet design and
 - [x] Excel export now contains only design geometry and color/knot statistics.
 - [x] Area report no longer asks for yarn, pile-height, waste or price parameters.
 - [x] Customer sheet no longer exposes order-management or workshop fields.
+- [x] Print Studio no longer accepts or prints workshop advertising text.
 - [ ] Python compile/import checks — pending local execution.
 - [ ] PDF/XLSX generation and content inspection — pending runtime execution.
 - [ ] GUI interaction checks — pending execution on a desktop environment.
