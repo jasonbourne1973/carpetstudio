@@ -63,7 +63,7 @@ Selection guard masks are resynchronized after transforms and moves.
 
 The GitHub Actions workflow runs:
 - `python -m compileall -q .`
-- `python -m unittest discover -s tests -v` — 20 focused tests.
+- `python -m unittest discover -s tests -v` — 25 focused tests.
 - the 24-check application health script
 - the 20-step end-to-end QA scenario
 
@@ -120,4 +120,4 @@ Implementation changes in this pass:
 
 Opacity remains a display-only property; the stored design matrix/composite remains discrete palette IDs. Merge/flatten therefore preserve the design matrix, not a blended RGB preview.
 
-CI verification for this pass is pending at the time of this documentation update; the result will be recorded after the workflow completes.
+GitHub Actions run **#74** passed on code commit `53ca7d863bb8a08f6ddbe981104471f4ced0645c`: compileall passed, focused unit tests **25/25**, application health checks **24/24**, and end-to-end QA **20/20**.
