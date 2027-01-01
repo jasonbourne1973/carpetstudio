@@ -192,3 +192,10 @@ Changes in this pass:
 New regression tests cover pending-capture accounting, explicit over-budget reporting without losing the pending Undo data, and removal of unused baseline copies.
 
 The byte count is an object-graph estimate based on Python object sizes and NumPy array allocations, not a measurement of process RSS or Qt/native allocations. Large-project stress testing and GUI validation remain outstanding.
+
+
+### Phase 7 — large-map transition regression
+
+Added a 1200×800-node history regression that exercises a differential edit, a broad edit that crosses the full-snapshot threshold, and another differential edit. It then walks all three operations backward and forward, asserting the complete matrix at every state. This verifies a representative large-map diff → full snapshot → diff transition chain, not just isolated small edits.
+
+This test is included in the latest focused suite; broader randomized stress, peak process-RSS profiling, and GUI testing are still separate remaining checks.
