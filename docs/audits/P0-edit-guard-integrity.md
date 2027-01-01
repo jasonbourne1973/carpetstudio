@@ -231,12 +231,15 @@ The corrected profile ran successfully in GitHub Actions on the 1200×800 model 
 
 | Stage | History payload | Current RSS |
 |---|---:|---:|
-| Baseline | 0 B | 32.38 MiB |
-| Pending capture retained | 1,924,980 B | 34.21 MiB |
+| Baseline | 0 B | 32.36 MiB |
+| Pending capture retained | 1,924,980 B | 34.19 MiB |
 | Full snapshot committed | 1,924,040 B | 37.34 MiB |
 | After Undo | 1,924,040 B | 35.68 MiB |
 | After Clear + GC | 0 B | 35.70 MiB |
 
-Peak RSS observed: **42.78 MiB**.
+Peak RSS observed: **42.73 MiB**.
 
 The retained history payload returns to zero after Clear, while process RSS does not return to baseline in this short run. This is consistent with allocator arena retention and is not, by itself, proof of a leak. The weak-reference tests independently verify that the HistoryManager releases its references to the pending/committed snapshot arrays. Repeat profiling and Windows process measurements remain part of desktop acceptance.
+
+
+The final branch-head CI profile was repeated on commit `33a83348c19ba482a0ecfc93df9fd88fd0909c98` in run #131 (push) and run #130 (pull request): both passed. The latest run measured 32.36 MiB baseline RSS, 34.19 MiB pending, 37.34 MiB committed, 35.68 MiB after Undo/Clear, and 42.73 MiB peak.
