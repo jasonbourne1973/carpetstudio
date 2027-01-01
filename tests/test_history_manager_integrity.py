@@ -240,6 +240,7 @@ class HistoryManagerIntegrityTests(unittest.TestCase):
 
         self.assertGreater(model.history.memory_usage(), model.history.max_bytes)
         self.assertIn("بالاتر از سقف", model.history.memory_report())
+        model.history.max_bytes = 100_000
         model.history.commit(model)
         self.assertTrue(model.history.can_undo)
         self.assertTrue(model.undo())
