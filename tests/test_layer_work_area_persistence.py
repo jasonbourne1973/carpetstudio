@@ -28,8 +28,9 @@ class LayerWorkAreaPersistenceTests(unittest.TestCase):
         self.assertTrue(np.array_equal(layer.work_area[2:4, 3:5], work_area[1:3, 2:4]))
         self.assertFalse(layer.work_area[0, 0])
 
+        before_flip = layer.work_area.copy()
         layer.transform("fliph")
-        self.assertTrue(np.array_equal(layer.work_area, np.fliplr(layer.work_area)))
+        self.assertTrue(np.array_equal(layer.work_area, np.fliplr(before_flip)))
 
     def test_history_undo_redo_preserves_work_area_and_layer_metadata(self):
         model = CarpetModel(6, 6)
@@ -57,8 +58,8 @@ class LayerWorkAreaPersistenceTests(unittest.TestCase):
         model = CarpetModel(8, 7)
         base_area = np.zeros((7, 8), dtype=bool)
         base_area[:4, :4] = True
-        model.layers[0].work_area = base_area.copy()
-        model.layers[0].matrix[1, 1] = 1
+        model.layers.layers[0].work_area = base_area.copy()
+        model.layers.layers[0].matrix[1, 1] = 1
 
         model.layer_add("Overlay")
         overlay_area = np.zeros((7, 8), dtype=bool)
@@ -73,10 +74,10 @@ class LayerWorkAreaPersistenceTests(unittest.TestCase):
             loaded = load_project(path)
 
         self.assertEqual(loaded.layers.active_index, 1)
-        self.assertTrue(np.array_equal(loaded.layers[0].work_area, base_area))
-        self.assertTrue(np.array_equal(loaded.layers[1].work_area, overlay_area))
-        self.assertEqual(loaded.layers[0].matrix[1, 1], 1)
-        self.assertEqual(loaded.layers[1].matrix[5, 5], 2)
+        self.assertTrue(np.array_equal(loaded.layers.layers[0].work_area, base_area))
+        self.assertTrue(np.array_equal(loaded.layers.layers[1].work_area, overlay_area))
+        self.assertEqual(loaded.layers.layers[0].matrix[1, 1], 1)
+        self.assertEqual(loaded.layers.layers[1].matrix[5, 5], 2)
 
     def test_missing_layer_payload_raises_instead_of_opening_blank_project(self):
         model = CarpetModel(5, 5)
