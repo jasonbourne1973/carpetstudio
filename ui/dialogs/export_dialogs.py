@@ -1,5 +1,5 @@
 """
-دیالوگ‌های اختصاصی خروجی‌های استاندارد فرش (PDF شطرنجی، PDF کدبندی، گزارش نساجی و اکسل)
+دیالوگ‌های خروجی استاندارد نقشه فرش (PDF شطرنجی، PDF کدبندی و PNG)
 """
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QSpinBox,
