@@ -272,6 +272,10 @@ class LayerStack:
         # گره‌های لایه بالایی روی لایه پایینی می‌نشینند
         bottom.matrix[top.mask] = top.matrix[top.mask]
         bottom.mask |= top.mask
+        if bottom.work_area is None or top.work_area is None:
+            bottom.work_area = None
+        else:
+            bottom.work_area |= top.work_area
         del self.layers[index]
         self.active_index = index - 1
         return self.active_index
@@ -279,7 +283,13 @@ class LayerStack:
     def flatten(self) -> int:
         """ادغام همه لایه‌ها در یک لایه واحد."""
         comp, own = self.composite(with_mask=True)
-        base = Layer("لایه پایه", comp, np.ones(comp.shape, dtype=bool))
+        if any(layer.work_area is None for layer in self.layers):
+            merged_work_area = None
+        else:
+            merged_work_area = np.logical_or.reduce(
+                [layer.work_area for layer in self.layers])
+        base = Layer("لایه پایه", comp, np.ones(comp.shape, dtype=bool),
+                     work_area=merged_work_area)
         self.layers = [base]
         self.active_index = 0
         return 0
@@ -353,6 +363,8 @@ class LayerStack:
 
         idx = self.add_layer(name or f"محدوده {len(self.layers) + 1}")
         new = self.layers[idx]
+        new.work_area = (None if src.work_area is None
+                         else src.work_area.copy())
         new.matrix[take] = src.matrix[take]
         new.mask[take] = True
         if cut:
