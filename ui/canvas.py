@@ -789,8 +789,6 @@ class KnotCanvas(QWidget):
         label = "درج متن و کتیبه"
         if getattr(self, "pending_text_content", ""):
             label = f"درج متن «{self.pending_text_content}»"
-        self.commit_history(label)
-
         mask = np.asarray(self.pending_text_mask, dtype=bool)
         th, tw = mask.shape
         H, W = self.model.height, self.model.width
@@ -800,8 +798,11 @@ class KnotCanvas(QWidget):
 
         if x1 >= x0 and y1 >= y0:
             sub = mask[y0 - start_ky:y1 - start_ky + 1, x0 - start_kx:x1 - start_kx + 1]
-            region = self.model.matrix[y0:y1 + 1, x0:x1 + 1]
-            region[sub] = self.active_color_id
+            target = np.zeros(self.model.matrix.shape, dtype=bool)
+            target[y0:y1 + 1, x0:x1 + 1] = sub
+            if self.model.guard.preview_write_mask(target, self.active_color_id):
+                self.commit_history(label)
+                self.model.guard.write_masked(target, self.active_color_id)
 
         self.pending_text_mask = None
         self.pending_text_content = ""
@@ -1001,6 +1002,18 @@ class KnotCanvas(QWidget):
         except Exception:
             pass
 
+    def _rect_mask(self, rect):
+        """ساخت ماسک سراسری از مستطیل شامل مرزها."""
+        mask = np.zeros(self.model.matrix.shape, dtype=bool)
+        if rect is None:
+            return mask
+        x0, y0, x1, y1 = rect
+        x0, x1 = max(0, x0), min(self.model.width - 1, x1)
+        y0, y1 = max(0, y0), min(self.model.height - 1, y1)
+        if x1 >= x0 and y1 >= y0:
+            mask[y0:y1 + 1, x0:x1 + 1] = True
+        return mask
+
     def copy_selection_to_buffer(self) -> bool:
         r = self.selection_rect()
         if not r:
@@ -1014,12 +1027,14 @@ class KnotCanvas(QWidget):
     def cut_selection_to_buffer(self) -> bool:
         if not self.copy_selection_to_buffer():
             return False
-        self.commit_history("برش محدوده انتخابی")
         r = self.selection_rect()
-        if self.selection_mask is not None:
-            self.model.matrix[self.selection_mask] = 0
-        else:
-            self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1] = 0
+        target = (self.selection_mask.copy() if self.selection_mask is not None
+                  else self._rect_mask(r))
+        if self.model.guard.preview_write_mask(target, 0) == 0:
+            self._hint("🔒 محدوده انتخابی قابل برش نیست؛ قفل ویرایش یا محدوده کاری را بررسی کنید.")
+            return False
+        self.commit_history("برش محدوده انتخابی")
+        self.model.guard.write_masked(target, 0)
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1029,11 +1044,13 @@ class KnotCanvas(QWidget):
         r = self.selection_rect()
         if not r:
             return
+        target = (self.selection_mask.copy() if self.selection_mask is not None
+                  else self._rect_mask(r))
+        if self.model.guard.preview_write_mask(target, 0) == 0:
+            self._hint("🔒 محدوده انتخابی قابل حذف نیست؛ قفل ویرایش یا محدوده کاری را بررسی کنید.")
+            return
         self.commit_history("حذف محدوده انتخابی")
-        if self.selection_mask is not None:
-            self.model.matrix[self.selection_mask] = 0
-        else:
-            self.model.matrix[r[1]:r[3] + 1, r[0]:r[2] + 1] = 0
+        self.model.guard.write_masked(target, 0)
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1046,8 +1063,8 @@ class KnotCanvas(QWidget):
         y1 = min(self.model.height - 1, ty + bh - 1)
         if x1 < x0 or y1 < y0:
             return None
-        self.model.matrix[y0:y1 + 1, x0:x1 + 1] = buf[y0 - ty:y1 - ty + 1, x0 - tx:x1 - tx + 1]
-        return (x0, y0, x1, y1)
+        written = self.model.guard.write_region(tx, ty, buf)
+        return (x0, y0, x1, y1) if written else None
 
     def _blit_centered(self, buf, cx: float, cy: float):
         """چسباندن بافر روی مرکز (cx, cy)؛ اگر جا شود کامل داخل بوم می‌ماند وگرنه برش می‌خورد."""
@@ -1535,9 +1552,8 @@ class KnotCanvas(QWidget):
             return None
         sub = buf[y0 - ty:y1 - ty + 1, x0 - tx:x1 - tx + 1]
         msub = mask[y0 - ty:y1 - ty + 1, x0 - tx:x1 - tx + 1]
-        region = self.model.matrix[y0:y1 + 1, x0:x1 + 1]
-        region[msub] = sub[msub]
-        return (x0, y0, x1, y1)
+        written = self.model.guard.write_region(tx, ty, buf, mask)
+        return (x0, y0, x1, y1) if written else None
 
     def insert_motif(self, rgb: np.ndarray, transparent: bool,
                      tx: int = None, ty: int = None):
@@ -1763,12 +1779,10 @@ class KnotCanvas(QWidget):
         if right:
             band[:, W - thickness:W] = True
 
-        if self.model.guard.lock_to_checked_colors:
-            cm = self.model.guard.color_mask()
-            if cm is not None:
-                band &= cm
-
-        self.model.matrix[band] = cid
+        if self.model.guard.preview_write_mask(band, cid) == 0:
+            self._hint("🔒 در محدوده قاب، گره مجاز برای تغییر وجود ندارد.")
+            return
+        self.model.guard.write_masked(band, cid)
         self._cache_dirty = True
         self.model_updated.emit()
         self.update()
@@ -1783,25 +1797,14 @@ class KnotCanvas(QWidget):
         ex = min(self.model.width - 1, max(self.selection_start[0], self.selection_end[0]))
         ey = min(self.model.height - 1, max(self.selection_start[1], self.selection_end[1]))
 
+        target = (self.selection_mask.copy() if self.selection_mask is not None
+                  else self._rect_mask((sx, sy, ex, ey)))
+        painted = self.model.guard.preview_write_mask(target, self.active_color_id)
+        if painted <= 0:
+            self._hint("🔒 در محدوده انتخابی گره مجازی برای رنگ‌آمیزی وجود ندارد.")
+            return
         self.commit_history("رنگ‌آمیزی محدوده انتخابی")
-
-        # --- فاز ۲: رنگ‌آمیزی هم قفل رنگ را رعایت می‌کند ---
-        # ماسک هدف = محدوده انتخابی، و اگر قفل رنگ روشن باشد فقط
-        # گره‌هایی که رنگشان تیک دارد.
-        target = np.zeros(self.model.matrix.shape, dtype=bool)
-        if self.selection_mask is not None:
-            target |= self.selection_mask
-        else:
-            target[sy:ey + 1, sx:ex + 1] = True
-
-        guard = self.model.guard
-        if guard.lock_to_checked_colors:
-            cm = guard.color_mask()
-            if cm is not None:
-                target &= cm
-
-        painted = int(np.count_nonzero(target))
-        self.model.matrix[target] = self.active_color_id
+        self.model.guard.write_masked(target, self.active_color_id)
         self._hint(f"🎨 {painted:,} گره رنگ شد.")
         self._cache_dirty = True
         self.model_updated.emit()
